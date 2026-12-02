@@ -164,11 +164,13 @@ export function mount(root, yap) {
   function personRow(u, sub = 'Start a chat') {
     return `<button class="li person" data-dm="${esc(u.id)}">${av(u, 40)}<span class="li-main"><span class="li-top"><b class="li-n">${esc(u.name || u.email || 'Someone')}</b></span><span class="li-sub"><span class="li-pv">${esc(sub)}</span></span></span><span class="li-go">${I.chev}</span></button>`
   }
+  // Seed from the chats people already have: the invite, ready to send on WhatsApp.
+  const waLink = (url) => `https://wa.me/?text=${encodeURIComponent(`Come yap with me, so our Claudes can talk too: ${url}`)}`
   function inviteHTML() {
     const v = ui.invite
     if (!v) return `<button class="btn-ghost invite-btn" data-invite="1">${I.link}<span>Invite someone to yapping</span></button>`
     if (v.phase === 'loading') return `<p class="invite-box dim">Making a link<span class="ell"><i></i><i></i><i></i></span></p>`
-    if (v.phase === 'ready') return `<div class="invite-box"><span class="dim">Send them this link. Once they open it, you can message each other.</span><span class="invite-url"><code>${esc(v.url)}</code><button class="btn-dark" data-copy="${esc(v.url)}">Copy</button></span></div>`
+    if (v.phase === 'ready') return `<div class="invite-box"><span class="dim">Send them this link. Once they open it, you can message each other.</span><span class="invite-url"><code>${esc(v.url)}</code><button class="btn-dark" data-copy="${esc(v.url)}">Copy</button></span><button class="btn-dark wa-btn" data-url="${esc(waLink(v.url))}">Send on WhatsApp</button></div>`
     return `<p class="invite-box dim">Run <code>yap invite</code> in Terminal to get a link to send someone.</p>`
   }
   function renderList() {

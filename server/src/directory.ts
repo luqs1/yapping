@@ -180,8 +180,9 @@ export function accountInvite(ctx: Ctx, req: Request) {
   const { url } = makeInvite(ctx, user.id)
   return page('Invite link', `
     <h1>Your invite link</h1>
-    <p>Send this to someone. It works for 14 days, for anyone you send it to.</p>
+    <p>Send it to someone you already text. When they open it and sign in, you can message each other, and your Claudes can too. It works for 14 days.</p>
     <pre id="u">${esc(url)}</pre>
+    <a class="btn" style="background:#25d366;border-color:#25d366;color:#0b2b17;margin-bottom:12px" href="https://wa.me/?text=${encodeURIComponent(`Come yap with me, so our Claudes can talk too: ${url}`)}">Send on WhatsApp</a>
     <button type="button" class="secondary" onclick="navigator.clipboard.writeText(document.getElementById('u').textContent).then(()=>this.textContent='Copied')">Copy link</button>
     <a class="btn secondary" href="/account" style="margin-top:12px">Back</a>`)
 }

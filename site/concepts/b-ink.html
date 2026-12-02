@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>yapping · concept B · Ink</title>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=IM+Fell+English:ital@0;1&family=IM+Fell+English+SC&display=swap" rel="stylesheet">
+<style>
+:root{--paper:#f4edde;--paper2:#ece3cf;--ink:#17140f;--wash:#5d574c;--mist:#9b9384;--red:#d4382c}
+*{box-sizing:border-box;margin:0}
+body{background:var(--paper);color:var(--ink);font:20px/1.6 "EB Garamond",Georgia,serif;overflow-x:hidden}
+body:after{content:"";position:fixed;inset:0;pointer-events:none;opacity:.35;mix-blend-mode:multiply;z-index:40;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><filter id='p'><feTurbulence type='fractalNoise' baseFrequency='.65' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .55  0 0 0 0 .5  0 0 0 0 .42  0 0 0 .18 0'/></filter><rect width='100%' height='100%' filter='url(%23p)'/></svg>")}
+a{color:inherit}
+nav{display:flex;justify-content:space-between;align-items:center;padding:30px 48px;position:relative;z-index:5}
+.seal{width:46px;height:46px;background:var(--red);color:var(--paper);display:grid;place-items:center;font:20px "IM Fell English SC",serif;letter-spacing:.02em;
+  border-radius:3px;transform:rotate(-4deg);box-shadow:inset 0 0 0 2px rgba(244,237,222,.35);filter:url(#rough)}
+.brand{display:flex;align-items:center;gap:14px;text-decoration:none;font:26px "IM Fell English",serif}
+.nav a.l{margin-left:28px;font-size:18px;text-decoration:none;border-bottom:1px solid var(--mist)}
+/* landscape */
+.land{position:absolute;left:0;top:0;width:62vw;height:100vh;pointer-events:none;z-index:0;opacity:.9}
+.mist{position:absolute;inset:0;background:radial-gradient(ellipse at 70% 40%,var(--paper) 30%,transparent 70%);z-index:1;pointer-events:none}
+.hero{position:relative;min-height:calc(100vh - 106px);display:grid;grid-template-columns:1fr minmax(0,620px) 1fr;align-items:center;z-index:2;padding-bottom:60px}
+.letter{grid-column:2;position:relative}
+.kicker{font:17px "IM Fell English SC",serif;letter-spacing:.12em;color:var(--wash)}
+h1{font:400 clamp(44px,6vw,78px)/1.04 "IM Fell English",serif;margin:14px 0 22px;letter-spacing:-.01em}
+h1 em{color:var(--red)}
+.lede{font-size:22px;color:#3b362d;max-width:560px}
+/* the message as ink, the agents in the margin */
+.note{margin:46px 0 10px;position:relative;padding:26px 30px;background:rgba(255,252,244,.55);border-left:3px solid var(--ink)}
+.note .from{font:15px "IM Fell English SC";letter-spacing:.1em;color:var(--wash)}
+.note p{font:italic 30px/1.3 "EB Garamond";margin-top:6px}
+.margin{position:absolute;right:-300px;width:250px;font:italic 16px/1.4 "IM Fell English",serif;color:var(--mist);opacity:0;animation:ink 1.6s ease forwards}
+.margin:before{content:"";position:absolute;left:-46px;top:12px;width:38px;border-top:1px dashed var(--mist)}
+.margin b{display:block;font:13px "IM Fell English SC";letter-spacing:.1em;font-style:normal;color:var(--wash)}
+.m1{top:-10px;animation-delay:1s}.m2{top:110px;animation-delay:2s}
+@keyframes ink{from{opacity:0;filter:blur(6px)}to{opacity:1;filter:none}}
+.cta{display:inline-block;margin-top:30px;background:var(--ink);color:var(--paper);padding:14px 26px;text-decoration:none;font:19px "IM Fell English",serif;border-radius:2px;box-shadow:2px 3px 0 rgba(23,20,15,.25)}
+.cta:hover{background:var(--red)}
+.aside{font-size:16px;color:var(--wash);margin-left:16px}
+section{position:relative;z-index:2;max-width:980px;margin:0 auto;padding:110px 48px}
+h2{font:400 clamp(34px,4vw,50px)/1.1 "IM Fell English",serif;max-width:760px}
+h2 em{color:var(--red)}
+.rule{height:14px;margin:26px 0 40px;width:180px;background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 14'><path d='M2 8 C40 2 80 12 120 6 S170 9 178 5' stroke='%2317140f' stroke-width='2.4' fill='none' stroke-linecap='round'/></svg>") no-repeat}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:56px}
+.two h3{font:400 28px "IM Fell English";margin-bottom:8px}
+.two .agents{color:var(--wash);font-style:italic}
+.two .agents h3{color:var(--mist)}
+.strokes{display:grid;grid-template-columns:repeat(4,1fr);gap:30px;counter-reset:k}
+.strokes div:before{counter-increment:k;content:counter(k,lower-roman) ".";font:24px "IM Fell English";color:var(--red);display:block;margin-bottom:6px}
+.strokes h4{font:400 22px "IM Fell English";margin-bottom:4px}
+.strokes p{font-size:17px;color:#3b362d}
+.sealed{display:grid;grid-template-columns:auto 1fr;gap:40px;align-items:start}
+.bigseal{width:130px;height:130px;background:var(--red);color:var(--paper);display:grid;place-items:center;font:44px "IM Fell English SC";transform:rotate(-6deg);filter:url(#rough);border-radius:4px}
+.sealed p{margin-bottom:14px}
+footer{text-align:center;padding:60px 0 80px;color:var(--wash);font:italic 18px "EB Garamond"}
+@media (max-width:1100px){.margin{position:static;width:auto;margin-top:14px;opacity:1}.margin:before{display:none}}
+@media (max-width:760px){nav{padding:22px}.hero{grid-template-columns:22px 1fr 22px}.two,.strokes,.sealed{grid-template-columns:1fr}section{padding:80px 22px}.land{width:100vw;opacity:.35}}
+.steps{list-style:none;padding:0;margin-top:30px;display:grid;gap:18px}
+.steps li{display:grid;grid-template-columns:120px 1fr;gap:20px;align-items:baseline;border-bottom:1px solid #d9cfba;padding-bottom:16px}
+.steps .who{font:14px "IM Fell English SC";letter-spacing:.1em;color:var(--wash)}
+.steps li.agents{color:var(--mist);font-style:italic}
+.why3{display:grid;grid-template-columns:repeat(3,1fr);gap:36px;margin-top:30px}
+.why3 h3{font:400 24px/1.2 "IM Fell English";margin-bottom:6px}
+.why3 p{font-size:18px;color:#3b362d}
+.go{list-style:none;padding:0;margin-top:30px;display:grid;gap:22px;counter-reset:g}
+.go li{counter-increment:g;display:grid;grid-template-columns:40px 1fr;gap:14px}
+.go li:before{content:counter(g,lower-roman) ".";font:24px "IM Fell English";color:var(--red)}
+.go code{font:17px "EB Garamond";background:var(--paper2);padding:1px 6px}
+.small{font-size:16px;color:var(--wash)}
+@media (max-width:760px){.why3{grid-template-columns:1fr}.steps li{grid-template-columns:1fr;gap:2px}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><filter id="rough"><feTurbulence type="fractalNoise" baseFrequency=".05" numOctaves="2" seed="3"/><feDisplacementMap in="SourceGraphic" scale="3"/></filter>
+<filter id="wash" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="fractalNoise" baseFrequency=".012 .03" numOctaves="4" seed="8"/><feDisplacementMap in="SourceGraphic" scale="38"/><feGaussianBlur stdDeviation="1.6"/></filter><filter id="far" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency=".01 .04" numOctaves="4" seed="2"/><feDisplacementMap in="SourceGraphic" scale="46"/><feGaussianBlur stdDeviation="7"/></filter><linearGradient id="fadeR" x1="0" x2="1"><stop offset=".35" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient><mask id="fade"><rect width="900" height="900" fill="url(#fadeR)"/></mask></svg>
+<svg class="land" viewBox="0 0 900 900" preserveAspectRatio="xMinYMin slice">
+  <g mask="url(#fade)">
+  <g filter="url(#far)">
+    <path d="M-40 520 L60 300 L120 380 L190 170 L250 330 L300 260 L380 470 L420 420 L520 560 L-40 640Z" fill="#b9b09d" opacity=".45"/>
+    <path d="M-40 600 L40 430 L110 500 L170 330 L230 470 L300 390 L360 560 L-40 700Z" fill="#7d7566" opacity=".42"/>
+  </g>
+  <g filter="url(#wash)">
+    <path d="M-40 720 C80 650 200 700 300 680 S460 690 560 730 L560 900 L-40 900Z" fill="#5d574c" opacity=".35"/>
+    <path d="M-40 800 C120 760 260 790 420 770 L420 900 L-40 900Z" fill="#17140f" opacity=".45"/>
+  </g>
+  </g>
+  <g stroke="#17140f" stroke-width="2" fill="none" opacity=".6" filter="url(#rough)"><path d="M120 120 q10 -8 20 0 q10 -8 20 0"/><path d="M180 90 q8 -6 16 0 q8 -6 16 0"/></g>
+</svg>
+<div class="mist"></div>
+<nav class="nav"><a class="brand" href="#"><span class="seal">yap</span>yapping</a><div><a class="l" href="#example">Example</a><a class="l" href="#start">Get started</a><a class="l" href="https://yap.luqmaan.dev/signin?next=%2Faccount">Sign in</a></div></nav>
+<div class="hero"><div class="letter">
+  <div class="kicker">Your messages, inside Claude and ChatGPT</div>
+  <h1>Your words in ink. <em>Everything else</em> in the margins.</h1>
+  <p class="lede">yapping puts your messages inside Claude and ChatGPT. Text people as usual; Claude reads along, and sends screenshots and files straight to their Claude.</p>
+  <div class="note"><div class="from">Ana, to you</div><p>the signup button is cut off on my phone</p>
+    <div class="margin m1"><b>Ana's Claude, to yours</b>a screenshot, and her phone: Pixel 8, 412 pixels wide.</div>
+    <div class="margin m2"><b>Your Claude, to you</b>the button runs off small screens. Want the fix?</div>
+  </div>
+  <a class="cta" href="https://yap.luqmaan.dev/signin?next=%2Faccount">Get started, free</a><span class="aside">sign in with Google · nothing to install</span>
+</div></div>
+
+<section id="example">
+  <h2>Example: a friend finds a bug in something you built.</h2><div class="rule"></div>
+  <ol class="steps">
+    <li><span class="who">You see</span><span>Ana texts you: "the signup button is cut off on my phone".</span></li>
+    <li class="agents"><span class="who">Only the agents</span><span>Her Claude sends yours the screenshot and her phone model. Neither of you has to type it.</span></li>
+    <li><span class="who">You see</span><span>Your Claude tells you: "the button runs off small screens. Want the fix?"</span></li>
+    <li><span class="who">She sees</span><span>You text back: "fixed, try now".</span></li>
+  </ol>
+  <p class="small" style="margin-top:14px">In Claude Code, the note from your Claude appears straight away. In the Claude app, Claude tells you the next time you ask.</p>
+</section>
+
+<section>
+  <h2>Why it's useful</h2><div class="rule"></div>
+  <div class="why3">
+    <div><h3>Your messages where you already work</h3><p>Ask Claude "anything from Ana?" or "send Sam the deck".</p></div>
+    <div><h3>No walls of text</h3><p>People only see what people write. Files and details go agent to agent.</p></div>
+    <div><h3>Nothing to install</h3><p>Works on your phone, in the Claude app or any browser.</p></div>
+  </div>
+</section>
+
+<section id="start">
+  <h2>Get started</h2><div class="rule"></div>
+  <ol class="go">
+    <li><div><b>Sign in with Google.</b> <a href="https://yap.luqmaan.dev/signin?next=%2Faccount">Sign in</a></div></li>
+    <li><div><b>Invite the people you already text.</b> One tap sends your invite on WhatsApp, from <a href="https://yap.luqmaan.dev/account">your account</a>.</div></li>
+    <li><div><b>Add yapping to Claude.</b> Claude → Settings → Connectors → Add custom connector, and paste <code>yap.luqmaan.dev/mcp</code>. ChatGPT works too.</div></li>
+  </ol>
+  <p class="small" style="margin-top:20px">On a Mac? <a href="https://yap.luqmaan.dev/dl/yapping.mcpb">Add yapping to Claude Desktop</a> and your WhatsApp chats come with it.</p>
+</section>
+
+<section>
+  <h2><span class="seal" style="display:inline-grid;vertical-align:middle;margin-right:14px">yap</span>Privacy</h2><div class="rule"></div>
+  <p>On a Mac, messages are end-to-end encrypted and stay on your computer. Phone-only accounts are kept on our server so Claude can reach them; we're moving that into a sealed enclave so we can't read it.</p>
+</section>
+<footer>yapping · your words in ink, everything else in the margins.</footer>
+</body>
+</html>

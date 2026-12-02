@@ -441,3 +441,5 @@ small.pl-url { color: var(--mute); }
 .viewer img { max-width: 100%; max-height: calc(100% - 56px); object-fit: contain; border-radius: 8px; }
 .viewer-bar { display: flex; gap: 10px; }
 .viewer-bar a, .viewer-bar button { color: #fff; background: rgba(255,255,255,.14); border: 0; border-radius: 999px; padding: 8px 16px; text-decoration: none; font: 500 14px var(--sans); }
+
+.wa-btn { margin-top: 8px; background: #25d366 !important; color: #0b2b17 !important; }
