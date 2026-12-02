@@ -160,12 +160,15 @@ export function invitePagePost(ctx: Ctx, req: Request, code: string) {
   const r = accept(ctx, user, code)
   if (r.problem === 'expired') return message('This invite has expired', 'Ask whoever sent it for a new link.', 404)
   if (r.problem === 'self') return message('That\'s your own invite', 'Send it to someone else.')
-  const linked = ctx.db.query('SELECT 1 FROM devices WHERE user_id = ? LIMIT 1').get(user.id)
+  const first = esc(r.inviter!.name.split(' ')[0])
+  // A Mac: chats live there. No Mac: chat right here (a hosted node), or in the Claude app.
   return page('Connected', `
     <h1>You and ${esc(r.inviter!.name)} are connected</h1>
-    ${linked
-      ? `<p>${esc(r.inviter!.name.split(' ')[0])} is in your yapping contacts now.</p>`
-      : `<p>One more step: add yapping to Claude on your Mac.</p>${addToClaude(ctx.cfg.origin)}`}
+    ${ctx.hosted.hasOwnDevice(user.id)
+      ? `<p>${first} is in your yapping contacts now.</p>`
+      : `<p>${first} is in your contacts. Say hi right here, no install needed.</p>
+        <a class="btn" href="/chats" style="margin:0 0 28px">Say hi to ${first}</a>
+        <p class="muted" style="margin:0 0 12px">Or use yapping inside Claude or ChatGPT:</p>${addToClaude(ctx.cfg.origin)}`}
     <a class="btn secondary" href="/account" style="margin-top:24px">Your account</a>`, { platform: platformOf(req) })
 }
 

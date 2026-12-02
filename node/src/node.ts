@@ -383,18 +383,40 @@ export async function startNode(opts: NodeOpts) {
     return flushing
   }
 
-  // One box per device of every member (and our other devices).
+  // One box per device of every member (and our other devices). A member
+  // with no device yet (signed up, never opened yapping) is owed the event:
+  // it goes out when one of their devices comes online (payOwed).
   async function fanout(ev: WireEvent): Promise<boolean> {
     const deviceId = cfg.deviceId!
     for (const userId of ev.chat.members) {
-      const devices = await devicesFor(userId)
+      const devices = (await devicesFor(userId)).filter((d) => d.deviceId !== deviceId)
+      if (!devices.length) {
+        if (userId !== me()) store.owe(userId, ev as Json)
+        continue
+      }
       for (const d of devices) {
-        if (d.deviceId === deviceId) continue
         const env = seal(ev, deviceId, d.boxPub, keys)
         if (!conn.send({ t: 'env', to: [d.deviceId], env })) return false
       }
     }
     return true
+  }
+
+  // Someone we owe events came online: seal them to their devices now.
+  const OWED_TTL = 30 * 86400_000 // like the server's mailbox
+  async function payOwed(userId: string) {
+    const owed = store.owedTo(userId)
+    if (!owed.length || !conn.connected || !cfg.deviceId) return
+    store.expireOwed(Date.now() - OWED_TTL)
+    const devices = (await devicesFor(userId, true)).filter((d) => d.deviceId !== cfg.deviceId)
+    if (!devices.length) return
+    for (const o of owed) {
+      for (const d of devices) {
+        if (!conn.send({ t: 'env', to: [d.deviceId], env: seal(o.ev as WireEvent, cfg.deviceId, d.boxPub, keys) })) return
+      }
+      store.dropOwed(userId, o.evId)
+    }
+    log(`delivered ${owed.length} waiting event(s) to ${userId}`)
   }
 
   // A new event from us: apply it here, then send it everywhere.
@@ -442,6 +464,8 @@ export async function startNode(opts: NodeOpts) {
         serial(async () => {
           if (!store.user(f.userId)) await refreshContacts().catch(() => {})
           setPresence(f.userId, f.online ? 'online' : 'away')
+          // Any word about them may mean a first device: pay what we owe.
+          await payOwed(f.userId).catch((e) => log('owed:', (e as Error).message))
         })
         break
       case 'contact_added':

@@ -22,7 +22,7 @@ import type { DB } from './db'
 import { contactIds, getUser, publicUser } from './users'
 import { DAY, id, now } from './util'
 
-export type NodeSocketData = { deviceId: string; userId: string }
+export type NodeSocketData = { deviceId: string; userId: string; hosted?: boolean }
 type Socket = ServerWebSocket<NodeSocketData>
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: Timer; deviceId: string }
 
@@ -33,7 +33,7 @@ export const OFFLINE = 'Your yapping node is offline. Is your Mac asleep?'
 export class GatewayError extends Error {}
 
 export class Hub {
-  private sockets = new Map<string, { ws: Socket; userId: string; lastActive: number }>()
+  private sockets = new Map<string, { ws: Socket; userId: string; lastActive: number; hosted: boolean }>()
   private pending = new Map<string, Pending>()
 
   constructor(private cfg: Config, private db: DB) {}
@@ -45,7 +45,7 @@ export class Hub {
     const wasOnline = this.online(userId)
     const old = this.sockets.get(deviceId)
     if (old) old.ws.close(4000, 'replaced by a newer connection')
-    this.sockets.set(deviceId, { ws, userId, lastActive: now() })
+    this.sockets.set(deviceId, { ws, userId, lastActive: now(), hosted: !!ws.data.hosted })
     this.touch(deviceId)
 
     // Tell my contacts I'm here, and tell me who of them is.
@@ -156,11 +156,15 @@ export class Hub {
 
   // ---- gateway -------------------------------------------------------------
 
-  // Call a method on the user's most recently active online node.
+  // Call a method on the user's most recently active online node. Their own
+  // Mac wins over a hosted node (hosted.ts) whenever one is online.
   rpc(userId: string, method: string, params: unknown, via?: { client?: string; harness?: string }): Promise<unknown> {
-    let best: { ws: Socket; lastActive: number; deviceId: string } | null = null
-    for (const [deviceId, s] of this.sockets)
-      if (s.userId === userId && (!best || s.lastActive > best.lastActive)) best = { ws: s.ws, lastActive: s.lastActive, deviceId }
+    let best: { ws: Socket; lastActive: number; deviceId: string; hosted: boolean } | null = null
+    for (const [deviceId, s] of this.sockets) {
+      if (s.userId !== userId) continue
+      const better = !best || (best.hosted && !s.hosted) || (best.hosted === s.hosted && s.lastActive > best.lastActive)
+      if (better) best = { ws: s.ws, lastActive: s.lastActive, deviceId, hosted: s.hosted }
+    }
     if (!best) return Promise.reject(new GatewayError(OFFLINE))
     const rid = id()
     const target = best

@@ -16,11 +16,12 @@ export type UserRow = {
 export type DeviceRow = {
   id: string; user_id: string; name: string; box_pub: string; sign_pub: string
   token_hash: string; created_at: number; last_seen: number | null
+  hosted?: number // 1: a node this server runs for someone with no Mac (hosted.ts)
 }
 export type PublicUser = { id: string; name: string; email: string; avatar: string | null }
 
 export const publicUser = (u: UserRow): PublicUser => ({ id: u.id, name: u.name, email: u.email, avatar: u.avatar })
-export const publicDevice = (d: DeviceRow) => ({ deviceId: d.id, boxPub: d.box_pub, signPub: d.sign_pub, name: d.name, lastSeen: d.last_seen })
+export const publicDevice = (d: DeviceRow) => ({ deviceId: d.id, boxPub: d.box_pub, signPub: d.sign_pub, name: d.name, lastSeen: d.last_seen, hosted: !!d.hosted })
 
 export const getUser = (db: DB, userId: string) => db.query<UserRow, [string]>('SELECT * FROM users WHERE id = ?').get(userId)
 export const userByEmail = (db: DB, email: string) => db.query<UserRow, [string]>('SELECT * FROM users WHERE email = ?').get(email.toLowerCase())

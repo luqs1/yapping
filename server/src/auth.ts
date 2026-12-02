@@ -147,10 +147,14 @@ export function accountPage(ctx: Ctx, req: Request) {
   const user = sessionUser(ctx.db, req)
   if (!user) return signinRedirect(req)
   const devices = ctx.db.query<any, [string]>('SELECT * FROM devices WHERE user_id = ? ORDER BY created_at').all(user.id).map(publicDevice)
+  const ownDevices = devices.filter((d) => !d.hosted)
+  const status = (d: ReturnType<typeof publicDevice>) => ctx.hub.isConnected(d.deviceId) ? 'Online now' : d.lastSeen ? `Last seen ${new Date(d.lastSeen).toUTCString().slice(5, 22)} UTC` : 'Never connected'
   const macs = devices.length
-    ? devices.map((d) => `<div class="row"><div>${esc(d.name)}<div class="muted">${ctx.hub.isConnected(d.deviceId) ? 'Online now' : d.lastSeen ? `Last seen ${new Date(d.lastSeen).toUTCString().slice(5, 22)} UTC` : 'Never connected'}</div></div>
+    ? devices.map((d) => `<div class="row"><div>${esc(d.hosted ? 'yapping cloud' : d.name)}<div class="muted">${d.hosted ? 'For the Claude and ChatGPT apps, no Mac needed. Your messages are kept on our server.' : status(d)}</div></div>
         <form method="post" action="/account/devices/${esc(d.deviceId)}/remove"><button class="link" type="submit">Remove</button></form></div>`).join('')
-    : `<p class="muted" style="margin:0 0 12px">No Macs yet.</p>${addToClaude(ctx.cfg.origin)}`
+    : `<p class="muted" style="margin:0 0 12px">No devices yet. On a Mac, add yapping to Claude to keep your chats on it, end-to-end encrypted.</p>${addToClaude(ctx.cfg.origin, { macOnly: true })}`
+  const phone = ownDevices.length ? '' : `<div style="margin:0 0 28px"><a class="btn" href="/chats">Open my chats</a>
+      <p class="muted" style="margin:8px 0 0">Works in any browser. On your phone, add it to your home screen.</p></div>${phoneSetup(ctx.cfg.origin)}`
   // Everyone you're connected with, newest first: an inviter sees here that
   // their invite was taken.
   const people = contactSummaries(ctx.db, user.id)
@@ -161,7 +165,7 @@ export function accountPage(ctx: Ctx, req: Request) {
           <div style="text-align:right;flex:none"><span class="pill">Joined</span><div class="muted">${esc(shortDate(p.connected_at))}</div></div></div>`
       }).join('')
     : `<p class="muted" style="margin:0">No contacts yet. Make an invite link below: when someone opens it and signs in, they show up here.</p>`
-  const open = devices.length
+  const open = ownDevices.length
     ? `<div class="mac-only" style="margin:0 0 28px">
         <a class="btn" href="${LOCAL_PAGE}" target="_blank" rel="noopener">Open my chats</a>
         <p class="muted" style="margin:8px 0 4px">Opens yapping on this Mac. Nothing? Run this in Terminal, or say “open my chats” in Claude.</p>
@@ -178,7 +182,8 @@ export function accountPage(ctx: Ctx, req: Request) {
     <style>.pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:#e8f5ec;color:#1d6b3a}</style>
     <div class="who">${avatar(user)}<div><b>${esc(user.name)}</b><div class="muted">${esc(user.email)}</div></div></div>
     ${open}
-    <h1 style="font-size:18px">Your Macs</h1>
+    ${phone}
+    <h1 style="font-size:18px">Your devices</h1>
     <div class="card">${macs}</div>
     <h1 style="font-size:18px">Contacts</h1>
     <div class="card">${contacts}</div>
@@ -190,16 +195,27 @@ export function accountPage(ctx: Ctx, req: Request) {
     { platform: platformOf(req), ...(ctx.cfg.clerk ? { script: `window.addEventListener('load', async () => { ${CLERK_LOAD}; document.getElementById('manage').onclick = () => Clerk.openUserProfile() })` } : {}) })
 }
 
-export function removeDevice(ctx: Ctx, req: Request, deviceId: string) {
+export async function removeDevice(ctx: Ctx, req: Request, deviceId: string) {
   const user = sessionUser(ctx.db, req)
   if (!user) return signinRedirect(req)
   if (crossSite(req, ctx.cfg.origin)) return err(403, 'bad_origin')
+  // The hosted node: stop it and delete its keys and messages too.
+  const hosted = ctx.hosted.deviceOf(user.id)
+  if (hosted?.id === deviceId) await ctx.hosted.remove(user.id)
   const gone = ctx.db.query('DELETE FROM devices WHERE id = ? AND user_id = ?').run(deviceId, user.id).changes
   if (gone) {
     ctx.db.query('DELETE FROM mailbox WHERE to_device = ?').run(deviceId)
     ctx.hub.drop(deviceId)
   }
   return redirect('/account')
+}
+
+// No Mac: use yapping from the Claude or ChatGPT app, on a phone or the web.
+export function phoneSetup(origin: string) {
+  return `<div class="card" style="margin:0 0 28px"><b>No Mac? Use yapping in the Claude or ChatGPT app</b>
+    <p class="muted" style="margin:6px 0 4px">On claude.ai: Settings › Connectors › Add custom connector. In ChatGPT: Settings › Apps › Create. Paste this link, sign in, and it works on your phone too:</p>
+    ${copyLine(`${origin}/mcp`)}
+    <p class="muted" style="margin:8px 0 0">Then say “open my chats”. Without a Mac, your messages are kept on our server so the apps can reach them.</p></div>`
 }
 
 export type { UserRow }

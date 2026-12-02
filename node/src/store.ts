@@ -25,6 +25,7 @@ create table if not exists events (seq integer primary key autoincrement, json t
 create table if not exists devices (device_id text primary key, user_id text not null, box_pub text not null, sign_pub text not null, name text, fetched_at integer not null);
 create index if not exists devices_user on devices (user_id);
 create table if not exists outbox (id integer primary key autoincrement, frame text not null);
+create table if not exists owed (user_id text not null, ev_id text not null, ev text not null, at integer not null, primary key (user_id, ev_id));
 `
 
 // How many UI events to keep for `sync`. Older clients just reload `state`.
@@ -72,6 +73,11 @@ export function openStore(home: string) {
     pushOut: db.query('insert into outbox (frame) values (?)'),
     outbox: db.query<{ id: number; frame: string }, []>('select id, frame from outbox order by id'),
     dropOut: db.query('delete from outbox where id = ?'),
+    owe: db.query('insert or ignore into owed (user_id, ev_id, ev, at) values (?, ?, ?, ?)'),
+    owedTo: db.query<{ ev_id: string; ev: string }, [string]>('select ev_id, ev from owed where user_id = ? order by at'),
+    owedUsers: db.query<{ user_id: string }, []>('select distinct user_id from owed'),
+    dropOwed: db.query('delete from owed where user_id = ? and ev_id = ?'),
+    expireOwed: db.query('delete from owed where at < ?'),
   }
 
   const toDevice = (r: { device_id: string; user_id: string; box_pub: string; sign_pub: string; name: string }): Device => ({ deviceId: r.device_id, userId: r.user_id, boxPub: r.box_pub, signPub: r.sign_pub, name: r.name })
@@ -127,6 +133,14 @@ export function openStore(home: string) {
     queueFrame: (frame: Json) => void q.pushOut.run(JSON.stringify(frame)),
     outbox: () => q.outbox.all().map((r) => ({ id: r.id, frame: JSON.parse(r.frame) })),
     dropFrame: (id: number) => void q.dropOut.run(id),
+
+    // Events for someone with no device yet (they haven't opened yapping
+    // anywhere): kept until one of their devices shows up, then sealed to it.
+    owe: (userId: string, ev: Json) => void q.owe.run(userId, String(ev.id), JSON.stringify(ev), Date.now()),
+    owedTo: (userId: string) => q.owedTo.all(userId).map((r) => ({ evId: r.ev_id, ev: JSON.parse(r.ev) })),
+    owedUsers: () => q.owedUsers.all().map((r) => r.user_id),
+    dropOwed: (userId: string, evId: string) => void q.dropOwed.run(userId, evId),
+    expireOwed: (before: number) => void q.expireOwed.run(before),
 
     close: () => db.close(),
   }

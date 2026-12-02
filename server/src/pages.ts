@@ -86,21 +86,24 @@ export function copyLine(text: string) {
   return `<div class="cmd"><code>${esc(text)}</code><button type="button" class="copy secondary" data-copy="${esc(text)}" aria-label="Copy ${esc(text)}">Copy</button></div>`
 }
 
-// "Add to Claude": the Mac download, or, anywhere else, what to do instead.
+// "Add to Claude": the Mac download, or, anywhere else, the connector that
+// works with no Mac (a hosted node, hosted.ts).
 // The download is 60 MB of Mac app, so a phone never gets the link.
-export function addToClaude(origin: string, opts: { cls?: string } = {}) {
-  return `<div class="mac-only">
+export function addToClaude(origin: string, opts: { cls?: string; macOnly?: boolean } = {}) {
+  const mac = `<div class="mac-only">
     <a class="btn ${opts.cls ?? ''}" href="/dl/yapping.mcpb" download>
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M5 21h14"/></svg>
       Add to Claude
     </a>
     <p class="muted" style="margin:8px 0 0">For Claude on Mac. <a href="https://claude.ai/download">Don't have it yet?</a></p>
-  </div>
+  </div>`
+  if (opts.macOnly) return mac
+  return `${mac}
   <div class="not-mac card" style="margin:0">
-    <b>yapping runs on your Mac.</b>
-    <p style="margin:4px 0 12px">Open this page on your Mac to add it to Claude.</p>
-    <button type="button" class="secondary" data-copy="${esc(origin)}">Copy this page's link</button>
-    <p class="muted" style="margin:16px 0 4px">Already set up on your Mac? In Claude on the web or your phone: Settings › Connectors › Add custom connector, and paste:</p>
+    <b>Use yapping in the Claude or ChatGPT app.</b>
+    <p style="margin:4px 0 4px">No Mac needed. Add this link once as a connector, sign in, then say “open my chats”.</p>
     ${copyLine(`${origin}/mcp`)}
+    <p class="muted" style="margin:10px 0 0"><b>Claude:</b> on claude.ai, Settings › Connectors › Add custom connector. It then shows up in the Claude app on your phone.<br><b>ChatGPT:</b> on chatgpt.com, Settings › Apps › Advanced › Developer mode › Create app.</p>
+    <p class="muted" style="margin:12px 0 0">Without a Mac, your messages are kept on our server so the apps can reach them. On a Mac they stay on your Mac, end-to-end encrypted: <button type="button" class="link" data-copy="${esc(origin)}">copy this page's link</button> to set it up there.</p>
   </div>`
 }

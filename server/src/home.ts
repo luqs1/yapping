@@ -1,7 +1,7 @@
 // The public front page: what yapping is, a picture of it, one button that
 // installs it into Claude, and quieter notes for the other places it works.
 // No terminal on the main path. On a phone (or anything but a Mac) the
-// button becomes "open this page on your Mac".
+// button becomes the connector link for the Claude and ChatGPT apps.
 
 import { type Platform, addToClaude, copyLine, page } from './pages'
 
@@ -43,7 +43,7 @@ export function homePage(origin: string, signedIn: boolean, platform: Platform) 
       <figcaption>Your chats dock beside Claude. Claude drafts; you press Send.</figcaption>
     </figure>
     <div class="col">
-      <p class="muted" style="margin-top:20px">Messages stay on your Mac, end-to-end encrypted. The server only relays sealed envelopes.</p>
+      <p class="muted" style="margin-top:20px">With a Mac, messages stay on your Mac, end-to-end encrypted, and the server only relays sealed envelopes. Without one, they're kept on our server so the Claude and ChatGPT apps can reach them.</p>
       <h2 class="mac-only" style="margin-top:28px">After you click Add to Claude</h2>
       <ol class="steps mac-only" style="margin-top:8px">
         <li>Open the file you just downloaded. Claude asks to install yapping: click Install.</li>
@@ -52,14 +52,14 @@ export function homePage(origin: string, signedIn: boolean, platform: Platform) 
       </ol>
       <details>
         <summary>Also works in</summary>
-        <p class="muted small" style="margin-top:12px">Each of these needs yapping running on your Mac: the Add to Claude download, or this in Terminal:</p>
+        <p class="muted small" style="margin-top:12px">Claude Code and the Codex CLI need yapping running on your Mac: the Add to Claude download, or this in Terminal:</p>
         ${copyLine(`curl -fsSL ${origin}/install.sh | sh`)}
         <h2>Claude Code</h2>
         <p class="muted small">In a terminal session, run this, then <b>/yap</b>:</p>
         ${copyLine('/plugin install yapping --marketplace luqs1/yapping')}
         <p class="muted small">In the desktop app: + next to the prompt › Plugins › Add marketplace, enter <b>luqs1/yapping</b>, then add yapping. Your chats dock beside the session.</p>
         <h2>Claude chat and Cowork</h2>
-        <p class="muted small">Settings › Connectors › Add custom connector, and paste this. Works on the web and your phone while yapping runs on your Mac.</p>
+        <p class="muted small">Settings › Connectors › Add custom connector, and paste this. Works on the web and your phone, with or without a Mac.</p>
         ${copyLine(`${origin}/mcp`)}
         <h2>ChatGPT and the Codex app</h2>
         <p class="muted small">Settings › Apps › Advanced › Developer mode › Create app, and paste the same address. On Business or Enterprise, an admin adds it.</p>

@@ -78,10 +78,14 @@ function buildServer(ctx: Ctx, auth: AuthInfo | undefined) {
   // Every tool: call the node, shape the answer.
   const gateway = (method: string, withHarness = false) => async (args: Record<string, unknown> = {}) => {
     if (!userId) return fail('Not signed in to yapping.')
+    const params = withHarness && harness ? { ...args, harness } : args
     try {
-      const params = withHarness && harness ? { ...args, harness } : args
+      // No Mac linked (a phone-only person): their hosted node answers.
+      // Someone with a Mac keeps it private: a sleeping Mac stays "offline".
+      if (!ctx.hosted.hasOwnDevice(userId)) await ctx.hosted.ensure(userId)
       return ok(await ctx.hub.rpc(userId, method, params, via))
     } catch (e) {
+      if (!(e instanceof GatewayError)) console.error('[yapping] gateway', method, (e as Error).message)
       return fail(e instanceof GatewayError ? e.message : 'Something went wrong talking to your yapping node.')
     }
   }

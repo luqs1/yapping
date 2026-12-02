@@ -168,6 +168,9 @@ export function openDb(dataDir: string): DB {
     db.exec('ALTER TABLE users ADD COLUMN clerk_id TEXT')
     db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_clerk ON users(clerk_id)')
   }
+  // Hosted devices (a node this server runs for someone with no Mac) came later.
+  if (!db.query<{ name: string }, []>('PRAGMA table_info(devices)').all().some((c) => c.name === 'hosted'))
+    db.exec('ALTER TABLE devices ADD COLUMN hosted INTEGER NOT NULL DEFAULT 0')
   return db
 }
 

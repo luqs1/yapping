@@ -11,10 +11,12 @@ import { type Config, loadConfig } from './config'
 import type { Ctx } from './ctx'
 import { openDb, sweep } from './db'
 import { Hub, type NodeSocketData, MAX_FRAME } from './hub'
+import { Hosted } from './hosted'
 import * as auth from './auth'
 import * as device from './device'
 import * as dir from './directory'
 import * as oauth from './oauth'
+import * as chats from './chats'
 import { mcpHandler, mcpPreflight } from './mcp'
 import { message, platformOf } from './pages'
 import { bearer, deviceByToken } from './users'
@@ -27,7 +29,8 @@ export function startServer(env: Record<string, string | undefined> = process.en
   const db = openDb(cfg.dataDir)
   sweep(db)
   const hub = new Hub(cfg, db)
-  const ctx: Ctx = { cfg, db, hub }
+  const ctx = { cfg, db, hub } as Ctx
+  ctx.hosted = new Hosted(ctx)
   const mcp = mcpHandler(ctx)
 
   const r = (fn: (ctx: Ctx, req: Request) => Response | Promise<Response>) => (req: Request) => fn(ctx, req)
@@ -46,6 +49,12 @@ export function startServer(env: Record<string, string | undefined> = process.en
       '/account/devices/:id/remove': { POST: (req) => auth.removeDevice(ctx, req, req.params.id) },
       '/auth/clerk': { POST: r(auth.clerkExchange) },
       '/dev/login': { GET: r(auth.devLogin) },
+
+      // Chats in the browser, for people with no Mac (a hosted node).
+      '/chats': { GET: r(chats.chatsPage) },
+      '/chats/manifest.json': { GET: () => chats.chatsManifest() },
+      '/chats/rpc': { POST: r(chats.chatsRpc) },
+      '/chats/events': { GET: r(chats.chatsEvents) },
 
       // Linking a Mac.
       '/api/device/start': { POST: r(device.deviceStart) },
@@ -68,7 +77,7 @@ export function startServer(env: Record<string, string | undefined> = process.en
         const tok = bearer(req) || new URL(req.url).searchParams.get('token')
         const who = deviceByToken(db, tok)
         if (!who) return err(401, 'unauthorized', 'Send Authorization: Bearer <deviceToken>')
-        if (srv.upgrade(req, { data: { deviceId: who.device.id, userId: who.user.id } })) return undefined
+        if (srv.upgrade(req, { data: { deviceId: who.device.id, userId: who.user.id, hosted: !!who.device.hosted } })) return undefined
         return err(426, 'upgrade_required', 'This is a WebSocket endpoint')
       },
 
@@ -108,11 +117,16 @@ export function startServer(env: Record<string, string | undefined> = process.en
   // With PORT=0 (tests) and no YAP_ORIGIN, the origin is wherever we landed.
   if (!env.YAP_ORIGIN && !over.origin) cfg.origin = `http://localhost:${server.port}`
   const timer = setInterval(() => sweep(db), HOUR)
+  // Hosted nodes reach us over loopback, whatever the public origin is.
+  ctx.hosted.listen(`http://${cfg.host === '0.0.0.0' || cfg.host === '::' ? '127.0.0.1' : cfg.host}:${server.port}`)
+  const booting = ctx.hosted.startAll()
 
   return {
     ctx, server, url: cfg.origin,
     async stop() {
       clearInterval(timer)
+      await booting.catch(() => {})
+      await ctx.hosted.stopAll()
       await server.stop(true)
       db.close()
     },

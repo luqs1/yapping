@@ -30,10 +30,11 @@ describe('front page', () => {
     expect(html).toContain('href="/dl/yapping.mcpb"')
   })
 
-  test('a phone is told to open it on a Mac, and gets the connector URL', async () => {
+  test('a phone gets the connector URL for the Claude and ChatGPT apps, no Mac needed', async () => {
     const { html } = await get('/', { 'user-agent': IPHONE })
     expect(html).toContain('data-platform="other"')
-    expect(html).toContain('yapping runs on your Mac.')
+    expect(html).toContain('Use yapping in the Claude or ChatGPT app.')
+    expect(html).toContain('kept on our server') // honest about where messages live
     expect(html).toContain(`${base}/mcp`)
   })
 
@@ -89,7 +90,9 @@ describe('account page', () => {
     const cy = await login(base, 'cy@example.com', { name: 'Cy' })
     let page = (await get('/account', { cookie: ann.cookie })).html
     expect(page).toContain('No contacts yet.')
-    expect(page).not.toContain('Open my chats') // no Mac yet
+    expect(page).toContain('href="/chats"') // no Mac: chats in the browser (hosted)
+    expect(page).not.toContain('data-copy="yap open"')
+    expect(page.split(`${base}/mcp</code>`).length - 1).toBe(1) // the connector, once
 
     for (const who of [bo, cy]) {
       const { url } = await (await fetch(`${base}/api/invites`, { method: 'POST', headers: { cookie: ann.cookie } })).json() as any
@@ -104,5 +107,6 @@ describe('account page', () => {
     expect(page).toContain('No Mac linked yet')
     expect(page).toContain('Open my chats')
     expect(page).toContain('data-copy="yap open"')
+    expect(page).not.toContain('href="/chats"') // a Mac: chats live there
   })
 })
