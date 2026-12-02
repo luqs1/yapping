@@ -37,7 +37,7 @@ await Bun.sleep(1500)
 await s.ctx.hosted.ensure(tx.user.id)
 const sender = s.ctx.hosted.node(tx.user.id)!
 await sender.call('send', { chat: 'rx@example.com', text: 'this button looks off on my phone' })
-await sender.call('send', { chat: 'rx@example.com', text: 'context from the tester\'s agent', agent: true })
+await sender.call('send', { chat: 'rx@example.com', text: 'context from the tester\'s agent', to: 'agent', agent: true })
 await sender.call('send_file', { chat: 'rx@example.com', data: Buffer.from('fake png').toString('base64'), name: 'shot.png', mime: 'image/png' })
 for (let i = 0; i < 100 && got.filter((g) => g.method === 'notifications/claude/channel').length < 3; i++) await Bun.sleep(100)
 const ib: any = await client.callTool({ name: 'yap_inbox', arguments: {} }); console.log('receiver inbox:', JSON.stringify(ib.structuredContent?.chats?.map((c: any) => [c.title, c.unread])))

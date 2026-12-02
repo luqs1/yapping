@@ -2,6 +2,10 @@
 // same event reducer the sim uses, with the few extra events the node sends.
 import { applyEvent, HARNESSES, BRIDGES } from '../../shared/sim.js'
 
+// Two streams: people see people's messages only. Agent-to-agent messages
+// (author: 'agent') are for agents; a person hears about them from their own agent.
+export const forPeople = (m) => !!m && m.author !== 'agent'
+
 const toMap = (v, key = 'id') => (Array.isArray(v) ? Object.fromEntries(v.map((x) => [x[key], x])) : { ...(v || {}) })
 
 function normChat(c, me) {
@@ -26,7 +30,7 @@ export function normalize(snap) {
     messages = by
   }
   const chats = (Array.isArray(s.chats) ? s.chats : Object.values(s.chats || {})).map((c) => normChat(c, me))
-  for (const c of chats) messages[c.id] ||= []
+  for (const c of chats) messages[c.id] = (messages[c.id] || []).filter(forPeople)
   const bridges = {}
   for (const [k, v] of Object.entries({ ...BRIDGES, ...(s.bridges || {}) })) bridges[k] = { ...(BRIDGES[k] || {}), ...(v || {}) }
   return {
@@ -75,6 +79,8 @@ export function reduce(state, ev) {
       state.seq = ev.seq || state.seq
       return state
     case 'message':
+    case 'message_update':
+      if (!forPeople(ev.message)) { state.seq = ev.seq || state.seq; return state }
       state.messages[ev.chatId] ||= []
       break
   }

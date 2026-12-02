@@ -69,7 +69,10 @@ export function signinPage(ctx: Ctx, req: Request) {
         ${CLERK_LOAD}
         if (${leaving ? 'true' : 'false'} && Clerk.isSignedIn) await Clerk.signOut()
         if (Clerk.isSignedIn) return enter()
-        Clerk.mountSignIn(document.getElementById('clerk'), { withSignUp: true })
+        // Come back here after Google/Apple or an email link, so we finish the
+        // sign-in and send you where you were going (next), not to /.
+        const back = location.href
+        Clerk.mountSignIn(document.getElementById('clerk'), { withSignUp: true, forceRedirectUrl: back, fallbackRedirectUrl: back, signUpForceRedirectUrl: back, signUpFallbackRedirectUrl: back })
         Clerk.addListener(({ session }) => { if (session) enter() })
       })`,
   })

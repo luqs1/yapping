@@ -90,12 +90,14 @@ const SIGNED_OUT_OK = new Set(['sign_in', 'status'])
 
 const ACTIVE = ['reading', 'waiting', 'talking', 'working', 'ready']
 const PAYLOAD_KINDS = ['text', 'link', 'file', 'event']
-export const AGENT_MAX_CHARS = 280 // an agent's own sends: a tweet at most
+export const AGENT_MAX_CHARS = 280 // words an agent relays to a person: a tweet at most
+export const AGENT_STREAM_MAX = 16000 // agent-to-agent context: never shown to people
 export const MAX_FILE = 25 * 1024 * 1024 // per file; the server stores the encrypted bytes for 30 days
 const MAX_THUMB = 80 * 1024 // a data: URL, made by whoever sends (the UI draws one for pictures and videos)
 const INLINE_MAX = 8 * 1024 * 1024 // fetch_file returns the bytes inline up to this size
 const AGENT_NAMES: Record<string, string> = { claude: 'Claude', chatgpt: 'ChatGPT', codex: 'Codex', opencode: 'opencode', pi: 'pi' }
 const agentName = (h: string) => AGENT_NAMES[h] || h || 'An agent'
+const NETWORK_NAME = (n: string) => ({ whatsapp: 'WhatsApp', slack: 'Slack', imessage: 'iMessage' } as Record<string, string>)[n] || n
 const humanSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`)
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', json: 'application/json', csv: 'text/csv', zip: 'application/zip' }
 const mimeOf = (name: string) => MIME[name.split('.').pop()!.toLowerCase()] || 'application/octet-stream'
@@ -338,7 +340,8 @@ export async function startNode(opts: NodeOpts) {
     ...(ev.attachment ? { attachment: ev.attachment } : {}),
     ...(ev.assistedBy ? { assistedBy: ev.assistedBy } : {}),
     // Older events have no author: anything an agent helped with counts as the agent's.
-    author: ev.author === 'agent' || ev.author === 'human' ? ev.author : ev.assistedBy ? 'agent' : 'human',
+    // Older events have no author: they were all meant for people.
+    author: ev.author === 'agent' ? 'agent' : 'human',
     ...(ev.approved ? { approved: true } : {}),
   })
 
@@ -368,6 +371,8 @@ export async function startNode(opts: NodeOpts) {
         if (blob?.id && blob?.key) store.set(`file:${ev.id}`, JSON.stringify({ id: String(blob.id), key: String(blob.key), sha256: String(blob.sha256 || '') }))
         const m = toMessage(blob ? { ...ev, attachment: { ...ev.attachment, blob: undefined, file: true } } : ev, chat)
         store.putMessage(m)
+        // Agent-stream messages are for agents: no unread, no reordering for people.
+        if (m.author === 'agent') { saveChat(chat, 0, false); emit({ type: 'message', chatId: chat.id, message: m }); return true }
         if (ev.from !== myId) chat.unread = { ...chat.unread, [myId]: (chat.unread?.[myId] || 0) + 1 }
         // sim.js's applyEvent bumps unread itself on 'message', so no chat_update here.
         saveChat(chat, ev.ts, false)
@@ -795,7 +800,11 @@ export async function startNode(opts: NodeOpts) {
       const myId = needMe()
       const chats = store.chats().map((c) => {
         const sees = !!c.sees?.[myId]
-        const last = store.messages(c.id, 1)[0]
+        const recent = store.messages(c.id, 50)
+        const last = recent.filter((m) => m.author !== 'agent').at(-1)
+        // The agent stream: what other agents sent here, for this agent to pass on.
+        const fromAgents = recent.filter((m) => m.author === 'agent' && m.from !== myId)
+        const lastAgent = fromAgents.at(-1)
         const pending = store.assists().filter((a) => a.chatId === c.id && a.state === 'ready').map((a) => ({ id: a.id, label: a.proposal?.label, action: a.proposal?.action }))
         return {
           chat: c.id,
@@ -805,7 +814,8 @@ export async function startNode(opts: NodeOpts) {
           unread: c.unread?.[myId] || 0,
           sees,
           ...(sees
-            ? { last: last ? { from: store.user(last.from)?.name || last.from, text: last.text || last.attachment?.title || '', ts: last.ts } : null, pending }
+            ? { last: last ? { from: store.user(last.from)?.name || last.from, text: last.text || last.attachment?.title || '', ts: last.ts } : null, pending,
+                ...(lastAgent ? { fromTheirAgents: { count: fromAgents.length, last: { from: `${store.user(lastAgent.from)?.name || lastAgent.from}'s agent`, text: String(lastAgent.text || lastAgent.attachment?.title || '').slice(0, 300), ts: lastAgent.ts, msgId: lastAgent.id } } } : {}) }
             : { note: "You can't see this chat. Its owner hasn't switched it on." }),
         }
       })
@@ -846,7 +856,7 @@ export async function startNode(opts: NodeOpts) {
           ...(m.replyTo ? { replyTo: m.replyTo } : {}),
           ...(Object.keys(m.reactions || {}).length ? { reactions: m.reactions } : {}),
           ...(m.assistedBy ? { assistedBy: m.assistedBy } : {}),
-          author: m.author || (m.assistedBy ? 'agent' : 'human'),
+          author: m.author === 'agent' ? 'agent' : 'human',
           ...(m.approved ? { approved: true } : {}),
         })),
       }
@@ -857,23 +867,30 @@ export async function startNode(opts: NodeOpts) {
     // it can't send into a chat hidden from it.
     async send(p) {
       const chat = resolveChat(p.chat, true)
-      if (p.agent === true && !chat.sees?.[needMe()]) throw new RpcError('sees_off', `You can't see "${chat.title}", so you can't send there. Its owner can switch it on in the yapping sidebar.`)
-      const text = String(p.text ?? '').slice(0, 4000)
+      // Two streams. to: 'agent' is agent-to-agent (the other side's agent reads
+      // it; no person sees it). Otherwise these are a person's words for a
+      // person: typed by the owner, or relayed by their agent because they asked.
+      const toAgent = p.to === 'agent'
+      const viaAgent = p.agent === true
+      if (viaAgent && !chat.sees?.[needMe()]) throw new RpcError('sees_off', `You can't see "${chat.title}", so you can't send there. Its owner can switch it on in the yapping sidebar.`)
+      const text = String(p.text ?? '').slice(0, toAgent ? AGENT_STREAM_MAX : 4000)
       if (!text.trim()) throw new RpcError('bad_request', 'Nothing to send.')
-      // What an agent sends for its owner stays short: a tweet at most.
-      if (p.agent === true && [...text].length > AGENT_MAX_CHARS)
-        throw new RpcError('too_long', `That's ${[...text].length} characters; messages you send for the user are capped at ${AGENT_MAX_CHARS}. Shorten it.`)
+      if (viaAgent && !toAgent && [...text].length > AGENT_MAX_CHARS)
+        throw new RpcError('too_long', `That's ${[...text].length} characters; words you send to a person for the user are capped at ${AGENT_MAX_CHARS}. Shorten it, or send the detail to their agent (yap_agent_send).`)
       if (chat.transport !== 'yap') {
-        // WhatsApp can't carry our author flag: say it in the words themselves.
-        const out = p.agent === true ? `🤖 ${agentName(harnessOf(p))}: ${text}` : text
-        const message = await sendBridged(chat, out, { replyTo: p.replyTo ? String(p.replyTo) : undefined, ...(p.agent === true ? { assistedBy: harnessOf(p) } : {}) })
+        if (toAgent) throw new RpcError('bad_request', `${NETWORK_NAME(chat.transport)} can't hide agent messages from people, so agents only talk over yapping chats.`)
+        const message = await sendBridged(chat, text, { replyTo: p.replyTo ? String(p.replyTo) : undefined, ...(viaAgent ? { assistedBy: harnessOf(p) } : {}) })
         markRead(chat, false)
         return { ok: true, message }
       }
-      const byAgent = p.agent === true
-      const ev = originate(chat, { kind: 'message', text, author: byAgent ? 'agent' : 'human', ...(byAgent ? { assistedBy: harnessOf(p) } : {}), ...(p.replyTo ? { replyTo: String(p.replyTo) } : {}) })
-      markRead(chat, false)
+      const ev = originate(chat, { kind: 'message', text, author: toAgent ? 'agent' : 'human', ...(viaAgent || toAgent ? { assistedBy: harnessOf(p) } : {}), ...(p.replyTo ? { replyTo: String(p.replyTo) } : {}) })
+      if (!toAgent) markRead(chat, false)
       return { ok: true, message: store.message(ev.id) }
+    },
+
+    // Agent-to-agent: context for the other people's agents. Never shown to people.
+    async agent_send(p) {
+      return methods.send({ ...p, to: 'agent', agent: true })
     },
 
     // A file, any kind: encrypted here with a fresh key, the ciphertext to the
@@ -906,15 +923,16 @@ export async function startNode(opts: NodeOpts) {
       if (data.length > MAX_FILE) throw new RpcError('too_large', `That's ${humanSize(data.length)}; files are ${humanSize(MAX_FILE)} at most.`)
       name = (name || 'file').slice(0, 200)
       const mime = String(p.mime || '') || mimeOf(name)
-      const caption = String(p.text ?? p.caption ?? '').slice(0, 4000)
-      if (p.agent === true && [...caption].length > AGENT_MAX_CHARS) throw new RpcError('too_long', `Captions you write are ${AGENT_MAX_CHARS} characters at most.`)
+      const toAgent = p.to === 'agent'
+      const caption = String(p.text ?? p.caption ?? '').slice(0, toAgent ? AGENT_STREAM_MAX : 4000)
+      if (p.agent === true && !toAgent && [...caption].length > AGENT_MAX_CHARS) throw new RpcError('too_long', `Captions you write for a person are ${AGENT_MAX_CHARS} characters at most.`)
       const thumb = typeof p.thumb === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(p.thumb) && p.thumb.length <= MAX_THUMB ? p.thumb : undefined
       const sha256 = createHash('sha256').update(data).digest('hex')
       const sealed = sealFile(data)
       if (!cfg.deviceToken) throw new RpcError('not_signed_in', 'Not signed in to yapping yet.')
       const { id } = await api().putBlob(sealed.ciphertext)
       const attachment = { type: 'file', title: name, subtitle: `${humanSize(data.length)} · ${mime}`, name, mime, size: data.length, ...(thumb ? { thumb } : {}), blob: { id, key: sealed.key, sha256 } }
-      const ev = originate(chat, { kind: 'message', text: caption, attachment, author: p.agent === true ? 'agent' : 'human', ...(p.agent === true ? { assistedBy: harnessOf(p) } : {}) })
+      const ev = originate(chat, { kind: 'message', text: caption, attachment, author: toAgent ? 'agent' : 'human', ...(p.agent === true || toAgent ? { assistedBy: harnessOf(p) } : {}) })
       markRead(chat, false)
       return { ok: true, message: store.message(ev.id) }
     },
@@ -979,12 +997,12 @@ export async function startNode(opts: NodeOpts) {
       if (chat.transport !== 'yap') {
         // Bridges carry text: a link or an invite goes as its words.
         const text = pl.kind === 'text' ? String(pl.text) : [pl.title, pl.subtitle, pl.url].filter(Boolean).map(String).join('\n')
-        const by = a.agents?.[0]?.harness || agent()
-        const message = await sendBridged(chat, `🤖 ${agentName(by)}: ${text}`, { assistedBy: by })
+        const message = await sendBridged(chat, text, { assistedBy: a.agents?.[0]?.harness || agent() })
         putAssist({ ...a, state: 'done', line: 'Sent', proposal: undefined, sentMsgId: message.id })
         return { ok: true, message }
       }
-      const ev = originate(chat, { kind: 'message', ...body, author: 'agent', approved: true, assistedBy: a.agents?.[0]?.harness || agent() })
+      // The owner chose to send it: a person's message (drafted by their agent).
+      const ev = originate(chat, { kind: 'message', ...body, author: 'human', approved: true, assistedBy: a.agents?.[0]?.harness || agent() })
       putAssist({ ...a, state: 'done', line: 'Sent', proposal: undefined, sentMsgId: ev.id })
       return { ok: true, message: store.message(ev.id) }
     },

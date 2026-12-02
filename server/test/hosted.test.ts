@@ -178,23 +178,31 @@ describe('a person with no Mac, in the Claude app', () => {
     await until(async () => (await messagesIn(bobApp)).find((m) => m.attachment?.title === 'Demo link'))
   })
 
-  test('two streams: the other side always knows whether a person or an agent wrote it', async () => {
+  test('two streams: people see people; agents talk among themselves', async () => {
     const chat = (await aliceApp('yap_inbox')).chats.find((c: any) => c.title === 'Bob').chat
+    const unread0 = (await bobApp('yap_inbox')).chats.find((c: any) => c.title === 'Alice').unread
     await aliceApp('yap_send_own', { chat, text: 'typed by alice herself' })
-    await aliceApp('yap_send', { chat, text: 'written by alice\'s claude' })
-    await aliceApp('yap_send_file', { chat, data: Buffer.from('log').toString('base64'), name: 'agent-log.txt' })
+    await aliceApp('yap_send', { chat, text: 'alice asked claude to say this' })
+    await aliceApp('yap_agent_send', { chat, text: 'context for bob\'s agent: repro steps, versions, the works' })
+    await aliceApp('yap_send_file', { chat, data: Buffer.from('log').toString('base64'), name: 'agent-log.txt' }) // to: agent by default
+    await aliceApp('yap_send_file', { chat, data: Buffer.from('pic').toString('base64'), name: 'for-bob.png', to: 'person' })
     const p = await aliceApp('yap_propose', { chat, label: 'Send it?', action: 'Send', payload: { kind: 'text', text: 'drafted by claude, ok-ed by alice' } })
     await aliceApp('yap_approve', { id: p.assist?.id ?? p.id })
     const at = async (t: string) => until(async () => (await messagesIn(bobApp)).find((m) => m.text === t || m.attachment?.name === t))
     expect((await at('typed by alice herself')).author).toBe('human')
-    expect(await at("written by alice's claude")).toMatchObject({ author: 'agent', assistedBy: 'claude' })
+    expect(await at('alice asked claude to say this')).toMatchObject({ author: 'human', assistedBy: 'claude' })
+    expect((await at("context for bob's agent: repro steps, versions, the works")).author).toBe('agent')
     expect((await at('agent-log.txt')).author).toBe('agent')
-    expect(await at('drafted by claude, ok-ed by alice')).toMatchObject({ author: 'agent', approved: true })
-    // Bob's agent sees the same labels.
-    const bobChat = (await bobApp('yap_inbox')).chats.find((c: any) => c.title === 'Alice').chat
-    const read = (await bobApp('yap_read', { chat: bobChat, limit: 50 })).messages
-    expect(read.find((m: any) => m.text === 'typed by alice herself').author).toBe('human')
-    expect(read.find((m: any) => m.text === "written by alice's claude").author).toBe('agent')
+    expect((await at('for-bob.png')).author).toBe('human')
+    expect(await at('drafted by claude, ok-ed by alice')).toMatchObject({ author: 'human', approved: true })
+    // Only the four people-messages count as unread for Bob; his agent is told about the rest.
+    const bob = (await bobApp('yap_inbox')).chats.find((c: any) => c.title === 'Alice')
+    expect(bob.unread - unread0).toBe(4)
+    expect(bob.last.text).toBe('drafted by claude, ok-ed by alice')
+    expect(bob.fromTheirAgents.last.from).toBe("Alice's agent")
+    // Agents can say more than a tweet to each other, not to people.
+    await expect(aliceApp('yap_send', { chat, text: 'x'.repeat(281) })).rejects.toThrow(/280/)
+    expect((await aliceApp('yap_agent_send', { chat, text: 'y'.repeat(5000) })).ok).toBe(true)
   })
 
   test('the server database never holds message text', () => {
