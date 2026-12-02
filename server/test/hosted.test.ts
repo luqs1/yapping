@@ -256,6 +256,16 @@ describe('files between people with no Mac', () => {
     await unaApp('yap_set_sees', { chat: chat.chat, on: true })
   })
 
+  test('links: private addresses are refused; yap_read keeps thumbnails out of the model', async () => {
+    for (const url of [`${base}/healthz`, 'http://169.254.169.254/latest/meta-data/', 'http://localhost:1/x', 'file:///etc/passwd'])
+      await expect(unaApp('yap_send_file', { chat: 'vic@example.com', url })).rejects.toThrow()
+    const chat = (await vicApp('yap_inbox')).chats.find((c: any) => c.title === 'Una')
+    const read = await vicApp('yap_read', { chat: chat.chat })
+    const pic = read.messages.find((m: any) => m.attachment?.name === 'screenshot.png')
+    expect(pic.attachment.thumb).toBeUndefined()
+    expect(pic.attachment.hasThumb).toBe(true)
+  })
+
   test('a hosted node never reads a path on the server', async () => {
     // The phone apps' tool has no `path` at all; asking the node directly is refused.
     const raw = await rawTool(una.cookie, 'yap_send_file', { chat: 'vic@example.com', data: PNG_1x1, name: 'x.png', path: '/etc/passwd' })

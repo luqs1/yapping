@@ -24,6 +24,8 @@ import { loadKeys, open as openEnv, openFile, publicKeys, seal, sealFile, signEv
 import { basename, join as joinPath } from 'node:path'
 import { createHash } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
+import { lookup } from 'node:dns/promises'
+import { isIP } from 'node:net'
 import { beginLogin, openInBrowser, type PendingLogin } from './login'
 import { loadConfig, saveConfig, type Config, type User } from './paths'
 import { serverApi, type ServerDevice } from './server-api'
@@ -92,6 +94,31 @@ const humanSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', json: 'application/json', csv: 'text/csv', zip: 'application/zip' }
 const mimeOf = (name: string) => MIME[name.split('.').pop()!.toLowerCase()] || 'application/octet-stream'
 const safeName = (name: string) => name.replace(/[\\/\x00-\x1f<>:"|?*]+/g, '_').replace(/^\.+/, '').slice(0, 120) || 'file'
+
+// Fetch a public http(s) URL for send_file: no private, loopback, link-local
+// or metadata addresses (checked again at every redirect), 25 MB at most.
+const PRIVATE = [/^127\./, /^10\./, /^192\.168\./, /^172\.(1[6-9]|2\d|3[01])\./, /^169\.254\./, /^0\./, /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./, /^::1$/, /^f[cd]/i, /^fe80:/i, /^::ffff:(127|10|192\.168|169\.254)\./i, /^::$/]
+export async function fetchPublic(raw: string): Promise<{ data: Uint8Array; name: string; mime: string }> {
+  let url = new URL(raw)
+  for (let hop = 0; hop < 4; hop++) {
+    if (!['http:', 'https:'].includes(url.protocol)) throw new RpcError('bad_request', 'Only http(s) links.')
+    const host = url.hostname.replace(/^\[|\]$/g, '')
+    const addrs = isIP(host) ? [host] : (await lookup(host, { all: true }).catch(() => [])).map((a: any) => a.address)
+    if (!addrs.length) throw new RpcError('bad_request', `Can't find ${host}.`)
+    if (addrs.some((a: string) => PRIVATE.some((r) => r.test(a)))) throw new RpcError('bad_request', "That link points at a private address; it can't be fetched.")
+    const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(20_000) })
+    if (res.status >= 300 && res.status < 400 && res.headers.get('location')) { url = new URL(res.headers.get('location')!, url); continue }
+    if (!res.ok) throw new RpcError('bad_request', `That link answered ${res.status}.`)
+    if (Number(res.headers.get('content-length') || 0) > MAX_FILE) throw new RpcError('too_large', `Files are ${humanSize(MAX_FILE)} at most.`)
+    const reader = res.body!.getReader(); const parts: Uint8Array[] = []; let n = 0
+    for (;;) { const { done, value } = await reader.read(); if (done) break; n += value.length; if (n > MAX_FILE) { reader.cancel(); throw new RpcError('too_large', `Files are ${humanSize(MAX_FILE)} at most.`) } parts.push(value) }
+    const data = new Uint8Array(n); let o = 0; for (const p of parts) { data.set(p, o); o += p.length }
+    const cd = res.headers.get('content-disposition')?.match(/filename\*?=(?:UTF-8'')?"?([^";]+)/i)?.[1]
+    const name = decodeURIComponent(cd || url.pathname.split('/').filter(Boolean).pop() || 'file')
+    return { data, name, mime: (res.headers.get('content-type') || '').split(';')[0].trim() }
+  }
+  throw new RpcError('bad_request', 'Too many redirects.')
+}
 
 export async function startNode(opts: NodeOpts) {
   const home = opts.home
@@ -805,7 +832,8 @@ export async function startNode(opts: NodeOpts) {
           text: m.text,
           ts: m.ts,
           time: new Date(m.ts).toISOString(),
-          ...(m.attachment ? { attachment: m.attachment } : {}),
+          // The thumbnail is for eyes in the chat UI; an agent gets that one exists.
+          ...(m.attachment ? { attachment: (({ thumb, ...a }) => (thumb ? { ...a, hasThumb: true } : a))(m.attachment) } : {}),
           ...(m.replyTo ? { replyTo: m.replyTo } : {}),
           ...(Object.keys(m.reactions || {}).length ? { reactions: m.reactions } : {}),
           ...(m.assistedBy ? { assistedBy: m.assistedBy } : {}),
@@ -852,9 +880,14 @@ export async function startNode(opts: NodeOpts) {
         if (f.size > MAX_FILE) throw new RpcError('too_large', `That's ${humanSize(f.size)}; files are ${humanSize(MAX_FILE)} at most.`)
         data = new Uint8Array(await f.arrayBuffer())
         name ||= basename(String(p.path))
+      } else if (typeof p.url === 'string' && p.url) {
+        const got = await fetchPublic(p.url)
+        data = got.data
+        name ||= got.name
+        if (!p.mime && got.mime && got.mime !== 'application/octet-stream') p.mime = got.mime
       } else if (typeof p.data === 'string' && p.data) {
         data = new Uint8Array(Buffer.from(String(p.data).replace(/^data:[^,]*,/, ''), 'base64'))
-      } else throw new RpcError('bad_request', 'Pass `path` (a file on this computer) or `data` (base64).')
+      } else throw new RpcError('bad_request', 'Pass `url` (a public link), `path` (a file on this computer) or `data` (base64).')
       if (!data.length) throw new RpcError('bad_request', 'That file is empty.')
       if (data.length > MAX_FILE) throw new RpcError('too_large', `That's ${humanSize(data.length)}; files are ${humanSize(MAX_FILE)} at most.`)
       name = (name || 'file').slice(0, 200)

@@ -234,10 +234,11 @@ export function createMcpServer(o: { call: Call; home: string; origin: string; h
   // Files, any kind, end-to-end encrypted (node send_file / fetch_file).
   registerAppTool(server, 'yap_send_file', {
     title: 'Send a file on yapping',
-    description: 'Send a file (any kind: picture, video, PDF, code, data) into a chat as the user: a `path` on this computer, or base64 `data` with a `name`. It shows as one compact item with a thumbnail, not a wall of text. Optional caption in `text` (280 characters at most).',
+    description: 'Send a file (any kind: picture, video, PDF, code, data) into a chat as the user: a `path` on this computer, a public `url`, or base64 `data` with a `name`. Prefer path or url over data. It shows as one compact item with a thumbnail, not a wall of text. Optional caption in `text` (280 characters at most).',
     inputSchema: z.object({
       chat: z.string().describe('Chat id, or a contact\'s email'),
       path: z.string().optional().describe('A file on this computer'),
+      url: z.string().url().optional().describe('Or a public http(s) link to fetch the file from'),
       data: z.string().optional().describe('Or the file, base64'),
       name: z.string().max(200).optional().describe('File name (defaults to the path\'s)'),
       mime: z.string().max(100).optional(),

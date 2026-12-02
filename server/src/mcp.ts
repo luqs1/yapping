@@ -234,11 +234,12 @@ function buildServer(ctx: Ctx, auth: AuthInfo | undefined) {
   // uses these too, for the person's own uploads.
   registerAppTool(server, 'yap_send_file', {
     title: 'Send a file on yapping',
-    description: 'Send a file (any kind: picture, video, PDF, code, data) into a chat as the user, base64 in `data`. It shows as one compact item with a thumbnail, not a wall of text. Optional caption in `text` (280 characters at most).',
+    description: 'Send a file (any kind: picture, video, PDF, code, data) into a chat as the user: a public `url` (preferred) or base64 `data` with a `name`. Files the user attached to this conversation have no link; for those, suggest they tap 📎 in the yapping panel, which uploads straight from their device. It shows as one compact item with a thumbnail, not a wall of text. Optional caption in `text` (280 characters at most).',
     inputSchema: z.object({
       chat: z.string().describe('Chat id, or a contact\'s email'),
-      data: z.string().min(1).describe('The file, base64'),
-      name: z.string().min(1).max(200).describe('File name, e.g. screenshot.png'),
+      url: z.string().url().optional().describe('A public http(s) link to the file (preferred: no need to pass the bytes)'),
+      data: z.string().min(1).optional().describe('Or the file, base64'),
+      name: z.string().max(200).optional().describe('File name, e.g. screenshot.png (defaults to the link\'s)'),
       mime: z.string().max(100).optional(),
       text: z.string().max(280).optional().describe('Caption'),
       thumb: z.string().max(81920).optional().describe('A small data:image/jpeg;base64 preview (optional)'),
