@@ -23,8 +23,8 @@ const ALICE = { id: 'u_alice', name: 'Alice' }
 const BOB = { id: 'u_bob', name: 'Bob' }
 const CAROL = { id: 'u_carol', name: 'Carol' }
 const CLI = join(import.meta.dir, '..', 'src', 'cli.ts')
-const APP_ONLY = ['yap_sync', 'yap_approve', 'yap_dismiss', 'yap_set_sees', 'yap_react', 'yap_mark_read', 'yap_bridge', 'yap_send_own', 'yap_create_chat', 'yap_contacts', 'yap_invite']
-const MODEL = ['yap_inbox', 'yap_read', 'yap_send', 'yap_propose', 'yap_sign_in']
+const APP_ONLY = ['yap_sync', 'yap_approve', 'yap_dismiss', 'yap_set_sees', 'yap_react', 'yap_mark_read', 'yap_bridge', 'yap_send_own', 'yap_create_chat']
+const MODEL = ['yap_inbox', 'yap_read', 'yap_send', 'yap_propose', 'yap_sign_in', 'yap_contacts', 'yap_invite']
 
 let fake: FakeServer
 const uiFile = join(mkdtempSync(join(tmpdir(), 'yap-ui-')), 'sidebar.html')
@@ -183,7 +183,7 @@ describe('yap mcp', () => {
     }
     for (const n of MODEL) expect(byName[n]._meta?.ui?.visibility ?? ['model']).toContain('model')
     expect(byName.yap_inbox._meta.ui.resourceUri).toBe('ui://yapping/sidebar')
-    expect(byName.yap_send.description).toContain('exact words')
+    expect(byName.yap_send.description).toContain('280 characters at most')
 
     const { resources } = await m.client.listResources()
     const res = resources.find((r) => r.uri === 'ui://yapping/sidebar') as any

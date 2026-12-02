@@ -78,6 +78,7 @@ const SIGNED_OUT_OK = new Set(['sign_in', 'status'])
 
 const ACTIVE = ['reading', 'waiting', 'talking', 'working', 'ready']
 const PAYLOAD_KINDS = ['text', 'link', 'file', 'event']
+export const AGENT_MAX_CHARS = 280 // an agent's own sends: a tweet at most
 
 export async function startNode(opts: NodeOpts) {
   const home = opts.home
@@ -225,8 +226,8 @@ export async function startNode(opts: NodeOpts) {
       members: [...ref.members],
       pinned: false,
       unread: { [myId]: 0 },
-      // Agents see nothing until their owner says so (SPEC: opt-in, per chat).
-      sees: { [myId]: false },
+      // The owner's agent sees new chats by default; they can switch it off per chat.
+      sees: { [myId]: true },
     }
   }
 
@@ -584,8 +585,8 @@ export async function startNode(opts: NodeOpts) {
         members: [myId, ...ids],
         pinned: false,
         unread: { [myId]: 0 },
-        // Bridged chats start hidden from the agent, like every chat.
-        sees: { [myId]: false },
+        // Bridged chats too: visible to the agent unless switched off.
+        sees: { [myId]: true },
       }
       saveChat(chat, m.ts)
     } else {
@@ -804,6 +805,9 @@ export async function startNode(opts: NodeOpts) {
       if (p.agent === true && !chat.sees?.[needMe()]) throw new RpcError('sees_off', `You can't see "${chat.title}", so you can't send there. Its owner can switch it on in the yapping sidebar.`)
       const text = String(p.text ?? '').slice(0, 4000)
       if (!text.trim()) throw new RpcError('bad_request', 'Nothing to send.')
+      // What an agent sends for its owner stays short: a tweet at most.
+      if (p.agent === true && [...text].length > AGENT_MAX_CHARS)
+        throw new RpcError('too_long', `That's ${[...text].length} characters; messages you send for the user are capped at ${AGENT_MAX_CHARS}. Shorten it.`)
       if (chat.transport !== 'yap') {
         const message = await sendBridged(chat, text, { replyTo: p.replyTo ? String(p.replyTo) : undefined })
         markRead(chat, false)
@@ -996,6 +1000,17 @@ export async function startNode(opts: NodeOpts) {
   }
 
   ensureMe()
+  // Chats made when the default was "hidden": switch them on once, telling
+  // the other members as a normal switch would. Off-switches made after this stay off.
+  if (me() && !store.get('sees_default_on')) {
+    for (const c of store.chats()) {
+      if (c.sees?.[me()!]) continue
+      c.sees = { ...c.sees, [me()!]: true }
+      saveChat(c)
+      if (c.transport === 'yap') store.queueFrame({ ev: signEvent({ v: 0, kind: 'sees', chat: chatRef(c), id: randomUUID(), from: me()!, ts: Date.now(), on: true } as any, keys) })
+    }
+    store.set('sees_default_on', '1')
+  }
   conn.start()
 
   return {

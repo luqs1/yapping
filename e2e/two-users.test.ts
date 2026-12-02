@@ -183,8 +183,8 @@ describe('yaplab: Alice and Bob on real nodes', () => {
     const got = await until(() => msgById(alice, g.id, r.message.id), 'group message at Alice')
     expect(got.text).toBe(text)
     expect(await chatOf(alice, g.id)).toMatchObject({ kind: 'group', title })
-    // A new chat starts hidden from Alice's agent too.
-    expect((await chatOf(alice, g.id)).sees?.[alice.id]).toBeFalsy()
+    // A new chat is visible to Alice's agent too, by default.
+    expect((await chatOf(alice, g.id)).sees?.[alice.id]).toBe(true)
   })
 
   test('the server DB never holds any of the plaintext', async () => {

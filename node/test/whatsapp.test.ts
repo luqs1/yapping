@@ -107,20 +107,22 @@ describe('linking', () => {
 })
 
 describe('messages', () => {
-  test('an incoming WhatsApp message shows up in state as a whatsapp chat, hidden from the agent', async () => {
+  test('an incoming WhatsApp message shows up in state as a whatsapp chat, visible to the agent by default', async () => {
     const framesBefore = fake.frames.length
     const s0 = await rpc('state')
     await control('/emit', { type: 'message', jid: MUM, chatName: 'Mum', isGroup: false, from: { jid: MUM, name: 'Mum' }, id: 'ABC1', ts: Date.now(), text: 'dinner at 7?', fromMe: false })
     const s = await until(async () => { const x = await rpc('state'); return x.messages[MUM_CHAT]?.length && x }, 'bridged message')
     const chat = s.chats.find((c: any) => c.id === MUM_CHAT)
-    expect(chat).toMatchObject({ id: MUM_CHAT, kind: 'dm', title: 'Mum', transport: 'whatsapp', members: [ALICE.id, MUM_CHAT], unread: { [ALICE.id]: 1 }, sees: { [ALICE.id]: false } })
+    expect(chat).toMatchObject({ id: MUM_CHAT, kind: 'dm', title: 'Mum', transport: 'whatsapp', members: [ALICE.id, MUM_CHAT], unread: { [ALICE.id]: 1 }, sees: { [ALICE.id]: true } })
     expect(s.messages[MUM_CHAT][0]).toMatchObject({ id: 'wa:ABC1', chatId: MUM_CHAT, from: MUM_CHAT, text: 'dinner at 7?', via: 'whatsapp', kind: 'text' })
     expect(s.users[MUM_CHAT]).toMatchObject({ id: MUM_CHAT, name: 'Mum', bridge: 'whatsapp', handle: '+447700900111' })
 
     // Live events for the sidebar: the person, the new chat, the message.
     const { events } = await rpc('sync', { since: s0.seq })
     expect(events.map((e: any) => e.type)).toEqual(['user', 'chat_update', 'message'])
-    // The agent can't read it until the owner switches it on.
+    // The agent can read it by default; switched off, it can't.
+    expect((await rpc('read', { chat: MUM_CHAT })).messages[0].text).toBe('dinner at 7?')
+    await rpc('set_sees', { chat: MUM_CHAT, on: false })
     await expect(rpc('read', { chat: MUM_CHAT })).rejects.toMatchObject({ code: 'sees_off' })
     expect((await rpc('inbox')).chats.find((c: any) => c.chat === MUM_CHAT)).toMatchObject({ transport: 'whatsapp', sees: false })
     // And none of it went near our server.

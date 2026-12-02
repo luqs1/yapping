@@ -118,14 +118,21 @@ describe('a person with no Mac, in the Claude app', () => {
     await until(async () => (await messagesIn(aliceApp)).find((m) => m.text === 'hey alice'))
   })
 
-  test('the model is held to "sees" on a hosted node too', async () => {
+  test('Claude sees chats by default, can be switched off, and its sends stay tweet-length', async () => {
     const chat = (await aliceApp('yap_inbox')).chats.find((c: any) => c.title === 'Bob')
-    expect(chat.sees).toBe(false)
+    expect(chat.sees).toBe(true)
+    expect((await aliceApp('yap_read', { chat: chat.chat })).messages.map((m: any) => m.text)).toContain('hey alice')
+    // Claude may send short messages itself…
+    expect((await aliceApp('yap_send', { chat: chat.chat, text: 'Claude here: Alice is running 5 min late' })).ok).toBe(true)
+    await until(async () => (await messagesIn(bobApp)).find((m) => m.text === 'Claude here: Alice is running 5 min late'))
+    // …but nothing longer than a tweet (the person's own messages aren't capped).
+    await expect(aliceApp('yap_send', { chat: chat.chat, text: 'x'.repeat(281) })).rejects.toThrow(/280/)
+    expect((await aliceApp('yap_send_own', { chat: chat.chat, text: 'y'.repeat(600) })).ok).toBe(true)
+    // Switched off: no reading, no sending.
+    await aliceApp('yap_set_sees', { chat: chat.chat, on: false })
     await expect(aliceApp('yap_read', { chat: chat.chat })).rejects.toThrow(/can't see/)
-    await expect(aliceApp('yap_send', { chat: chat.chat, text: 'the model wrote this' })).rejects.toThrow(/can't see/)
-    await aliceApp('yap_set_sees', { chat: chat.chat, on: true }) // the sidebar's switch
-    const read = await aliceApp('yap_read', { chat: chat.chat })
-    expect(read.messages.map((m: any) => m.text)).toContain('hey alice')
+    await expect(aliceApp('yap_send', { chat: chat.chat, text: 'hi' })).rejects.toThrow(/can't see/)
+    await aliceApp('yap_set_sees', { chat: chat.chat, on: true })
   })
 
   test('from a phone with no sidebar, Claude can make invites and is told where the switch is', async () => {

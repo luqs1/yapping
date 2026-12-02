@@ -232,7 +232,7 @@ describe('mcp', () => {
     expect(r.result.serverInfo.name).toBe('yapping')
     expect(r.result.capabilities.tools).toBeDefined()
     expect(r.result.capabilities.resources).toBeDefined()
-    expect(r.result.instructions).toContain('exact words')
+    expect(r.result.instructions).toContain('280 characters at most')
   })
 
   test('tools/list: annotations, app-only visibility, ChatGPT entrypoints', async () => {
