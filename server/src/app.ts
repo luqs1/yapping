@@ -17,6 +17,7 @@ import * as device from './device'
 import * as dir from './directory'
 import * as oauth from './oauth'
 import * as chats from './chats'
+import * as blobs from './blobs'
 import { mcpHandler, mcpPreflight } from './mcp'
 import { message, platformOf } from './pages'
 import { bearer, deviceByToken } from './users'
@@ -39,6 +40,7 @@ export function startServer(env: Record<string, string | undefined> = process.en
     hostname: cfg.host,
     port: over.port ?? cfg.port,
     idleTimeout: 60,
+    maxRequestBodySize: 64 * 1024 * 1024, // blobs (25 MB) and /chats uploads as base64
     routes: {
       // Sign-in and the account page.
       '/': r((c, req) => homePage(c.cfg.origin, !!sessionUser(c.db, req), platformOf(req))),
@@ -71,6 +73,10 @@ export function startServer(env: Record<string, string | undefined> = process.en
       '/api/invites': { POST: r(dir.createInvite) },
       '/api/invites/:code/accept': { POST: (req) => dir.acceptInvite(ctx, req, req.params.code) },
       '/i/:code': { GET: (req) => dir.invitePage(ctx, req, req.params.code), POST: (req) => dir.invitePagePost(ctx, req, req.params.code) },
+
+      // Encrypted file bytes.
+      '/api/blobs': { POST: r(blobs.putBlob) },
+      '/api/blobs/:id': { GET: (req) => blobs.getBlob(ctx, req, req.params.id) },
 
       // Nodes.
       '/ws/node': (req, srv) => {
@@ -116,7 +122,7 @@ export function startServer(env: Record<string, string | undefined> = process.en
 
   // With PORT=0 (tests) and no YAP_ORIGIN, the origin is wherever we landed.
   if (!env.YAP_ORIGIN && !over.origin) cfg.origin = `http://localhost:${server.port}`
-  const timer = setInterval(() => sweep(db), HOUR)
+  const timer = setInterval(() => { sweep(db); try { blobs.sweepBlobs(ctx) } catch (e) { console.error('[yapping] blob sweep', (e as Error).message) } }, HOUR)
   // Hosted nodes reach us over loopback, whatever the public origin is.
   ctx.hosted.listen(`http://${cfg.host === '0.0.0.0' || cfg.host === '::' ? '127.0.0.1' : cfg.host}:${server.port}`)
   const booting = ctx.hosted.startAll()

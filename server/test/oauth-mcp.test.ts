@@ -238,12 +238,12 @@ describe('mcp', () => {
   test('tools/list: annotations, app-only visibility, ChatGPT entrypoints', async () => {
     const { result } = await mcp('tools/list')
     const t = Object.fromEntries(result.tools.map((x: any) => [x.name, x]))
-    expect(Object.keys(t).sort()).toEqual(['yap_approve', 'yap_bridge', 'yap_contacts', 'yap_create_chat', 'yap_dismiss', 'yap_inbox', 'yap_invite', 'yap_mark_read', 'yap_propose', 'yap_react', 'yap_read', 'yap_send', 'yap_send_own', 'yap_set_sees', 'yap_sync'])
+    expect(Object.keys(t).sort()).toEqual(['yap_approve', 'yap_bridge', 'yap_contacts', 'yap_create_chat', 'yap_dismiss', 'yap_fetch_file', 'yap_file_data', 'yap_inbox', 'yap_invite', 'yap_mark_read', 'yap_propose', 'yap_react', 'yap_read', 'yap_send', 'yap_send_file', 'yap_send_file_own', 'yap_send_own', 'yap_set_sees', 'yap_sync'])
     expect(t.yap_inbox.annotations.readOnlyHint).toBe(true)
     expect(t.yap_read.annotations.readOnlyHint).toBe(true)
     expect(t.yap_send.annotations.destructiveHint).toBe(true)
     expect(t.yap_send._meta.ui.visibility).toEqual(['model'])
-    for (const name of ['yap_sync', 'yap_approve', 'yap_dismiss', 'yap_set_sees', 'yap_react', 'yap_mark_read', 'yap_bridge', 'yap_send_own', 'yap_create_chat'])
+    for (const name of ['yap_sync', 'yap_approve', 'yap_dismiss', 'yap_set_sees', 'yap_react', 'yap_mark_read', 'yap_bridge', 'yap_send_own', 'yap_create_chat', 'yap_send_file_own', 'yap_file_data'])
       expect(t[name]._meta.ui.visibility).toEqual(['app'])
     // Safe for the model as well (phones may have no sidebar): contacts and invite links.
     for (const name of ['yap_contacts', 'yap_invite']) expect(t[name]._meta.ui.visibility).toEqual(['model', 'app'])
@@ -294,7 +294,7 @@ describe('mcp', () => {
     const client = new Client({ name: 'test', version: '1' })
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${token}` } } }))
     const tools = await client.listTools()
-    expect(tools.tools.length).toBe(15)
+    expect(tools.tools.length).toBe(19)
     const r: any = await client.callTool({ name: 'yap_inbox', arguments: {} })
     expect(r.structuredContent.items[0].title).toBe('Bob')
     await client.close()

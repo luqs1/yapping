@@ -70,6 +70,15 @@ CREATE TABLE IF NOT EXISTS devices (
   last_seen INTEGER
 );
 
+-- Encrypted file bytes (blobs.ts); the key is only ever in sealed events.
+CREATE TABLE IF NOT EXISTS blobs (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  size INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS device_codes (
   device_code_hash TEXT PRIMARY KEY,
   user_code TEXT UNIQUE NOT NULL,

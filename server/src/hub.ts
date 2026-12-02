@@ -27,7 +27,8 @@ type Socket = ServerWebSocket<NodeSocketData>
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: Timer; deviceId: string }
 
 export const MAILBOX_TTL = 30 * DAY
-export const MAX_FRAME = 1024 * 1024
+// Envelopes are small; a gateway answer can carry a fetched file (≤25 MB as base64).
+export const MAX_FRAME = 40 * 1024 * 1024
 export const OFFLINE = 'Your yapping node is offline. Is your Mac asleep?'
 
 export class GatewayError extends Error {}
@@ -76,7 +77,7 @@ export class Hub {
     const { deviceId, userId } = ws.data
     const entry = this.sockets.get(deviceId)
     if (entry?.ws === ws) entry.lastActive = now()
-    if (raw.length > MAX_FRAME) return send(ws, { t: 'error', code: 'too_large', message: 'Frame over 1 MB' })
+    if (raw.length > MAX_FRAME) return send(ws, { t: 'error', code: 'too_large', message: 'Frame over 40 MB' })
     let f: any
     try { f = JSON.parse(String(raw)) } catch { return send(ws, { t: 'error', code: 'bad_frame', message: 'Not JSON' }) }
     switch (f?.t) {

@@ -93,6 +93,7 @@ export class Hosted {
       const node = await startNode({
         home,
         bridges: { whatsapp: false }, // bridges run on a person's own Mac only
+        localFiles: false, // never read or write this server's disk for someone
         openUrl: () => {}, // never a browser here
         log: (...a) => { if (this.ctx.cfg.dev) console.log(`[hosted ${userId}]`, ...a) },
       })

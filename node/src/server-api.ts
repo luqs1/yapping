@@ -29,7 +29,26 @@ export function serverApi(base: string, token?: string) {
     return data as T
   }
 
+  // Raw bytes, for blobs (encrypted file contents).
+  async function bytes(method: 'GET' | 'POST', path: string, body?: Uint8Array): Promise<Response> {
+    const res = await fetch(base + path, {
+      method,
+      headers: { ...(body ? { 'content-type': 'application/octet-stream' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: body as BodyInit | undefined,
+    })
+    if (!res.ok) {
+      const text = await res.text()
+      let data: any
+      try { data = JSON.parse(text) } catch { data = { error: text } }
+      throw Object.assign(new ServerError(res.status, data?.error?.message || data?.message || data?.error || `${res.status} ${res.statusText}`), { data })
+    }
+    return res
+  }
+
   return {
+    putBlob: async (ciphertext: Uint8Array) => (await (await bytes('POST', '/api/blobs', ciphertext)).json()) as { id: string; size: number },
+    getBlob: async (id: string) => new Uint8Array(await (await bytes('GET', `/api/blobs/${encodeURIComponent(id)}`)).arrayBuffer()),
+
     // Device-code sign-in (yap login).
     deviceStart: (b: { name: string; boxPub: string; signPub: string }) =>
       call<{ deviceCode: string; userCode: string; verifyUrl: string; interval?: number; expiresIn?: number }>('POST', '/api/device/start', b),

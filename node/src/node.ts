@@ -20,7 +20,10 @@ import { randomUUID } from 'node:crypto'
 import { BRIDGES, HARNESSES } from '../../shared/sim.js'
 import { createBridges, NETWORKS, notSetUp, WHATSAPP_WARNING, type BridgedMessage, type BridgedPerson, type BridgeOptions, type BridgeStatus } from './bridges'
 import { createConnection, type Frame } from './conn'
-import { loadKeys, open as openEnv, publicKeys, seal, signEvent, verifyEvent, type Envelope } from './crypto'
+import { loadKeys, open as openEnv, openFile, publicKeys, seal, sealFile, signEvent, verifyEvent, type Envelope } from './crypto'
+import { basename, join as joinPath } from 'node:path'
+import { createHash } from 'node:crypto'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { beginLogin, openInBrowser, type PendingLogin } from './login'
 import { loadConfig, saveConfig, type Config, type User } from './paths'
 import { serverApi, type ServerDevice } from './server-api'
@@ -64,6 +67,9 @@ export type NodeOpts = {
   bridges?: Omit<BridgeOptions, 'home' | 'log'>
   openUrl?: (url: string) => void // how sign-in links get opened (default: the browser)
   loginPollMs?: number // tests poll faster
+  // May `send_file` read a path on this machine? A Mac's node: yes. A node
+  // the server hosts for someone (server/src/hosted.ts): no, data only.
+  localFiles?: boolean
 }
 
 // DM ids are stable on both ends: dm:<sorted user ids joined by ','>.
@@ -79,6 +85,13 @@ const SIGNED_OUT_OK = new Set(['sign_in', 'status'])
 const ACTIVE = ['reading', 'waiting', 'talking', 'working', 'ready']
 const PAYLOAD_KINDS = ['text', 'link', 'file', 'event']
 export const AGENT_MAX_CHARS = 280 // an agent's own sends: a tweet at most
+export const MAX_FILE = 25 * 1024 * 1024 // per file; the server stores the encrypted bytes for 30 days
+const MAX_THUMB = 80 * 1024 // a data: URL, made by whoever sends (the UI draws one for pictures and videos)
+const INLINE_MAX = 8 * 1024 * 1024 // fetch_file returns the bytes inline up to this size
+const humanSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`)
+const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', json: 'application/json', csv: 'text/csv', zip: 'application/zip' }
+const mimeOf = (name: string) => MIME[name.split('.').pop()!.toLowerCase()] || 'application/octet-stream'
+const safeName = (name: string) => name.replace(/[\\/\x00-\x1f<>:"|?*]+/g, '_').replace(/^\.+/, '').slice(0, 120) || 'file'
 
 export async function startNode(opts: NodeOpts) {
   const home = opts.home
@@ -314,7 +327,10 @@ export async function startNode(opts: NodeOpts) {
     switch (ev.kind) {
       case 'message': {
         if (store.message(ev.id)) return true // redelivered
-        const m = toMessage(ev, chat)
+        // A file's key stays in the node (kv), not in the message the UI and agents see.
+        const blob = ev.attachment?.blob
+        if (blob?.id && blob?.key) store.set(`file:${ev.id}`, JSON.stringify({ id: String(blob.id), key: String(blob.key), sha256: String(blob.sha256 || '') }))
+        const m = toMessage(blob ? { ...ev, attachment: { ...ev.attachment, blob: undefined, file: true } } : ev, chat)
         store.putMessage(m)
         if (ev.from !== myId) chat.unread = { ...chat.unread, [myId]: (chat.unread?.[myId] || 0) + 1 }
         // sim.js's applyEvent bumps unread itself on 'message', so no chat_update here.
@@ -816,6 +832,73 @@ export async function startNode(opts: NodeOpts) {
       const ev = originate(chat, { kind: 'message', text, ...(p.replyTo ? { replyTo: String(p.replyTo) } : {}) })
       markRead(chat, false)
       return { ok: true, message: store.message(ev.id) }
+    },
+
+    // A file, any kind: encrypted here with a fresh key, the ciphertext to the
+    // server's blob store, the key inside the sealed message. It shows in the
+    // chat as one compact chip (with a thumbnail for pictures and videos);
+    // whoever receives it fetches the bytes only if they want them.
+    async send_file(p) {
+      const myId = needMe()
+      const chat = resolveChat(p.chat, true)
+      if (p.agent === true && !chat.sees?.[myId]) throw new RpcError('sees_off', `You can't see "${chat.title}", so you can't send there.`)
+      if (chat.transport !== 'yap') throw new RpcError('bad_request', 'Files go over yapping chats only, not bridged ones.')
+      let data: Uint8Array
+      let name = String(p.name || '').trim()
+      if (p.path) {
+        if (opts.localFiles === false) throw new RpcError('bad_request', 'Pass the file as `data` (base64) here; paths only work on your own computer.')
+        const f = Bun.file(String(p.path))
+        if (!(await f.exists())) throw new RpcError('not_found', `No file at ${p.path}.`)
+        if (f.size > MAX_FILE) throw new RpcError('too_large', `That's ${humanSize(f.size)}; files are ${humanSize(MAX_FILE)} at most.`)
+        data = new Uint8Array(await f.arrayBuffer())
+        name ||= basename(String(p.path))
+      } else if (typeof p.data === 'string' && p.data) {
+        data = new Uint8Array(Buffer.from(String(p.data).replace(/^data:[^,]*,/, ''), 'base64'))
+      } else throw new RpcError('bad_request', 'Pass `path` (a file on this computer) or `data` (base64).')
+      if (!data.length) throw new RpcError('bad_request', 'That file is empty.')
+      if (data.length > MAX_FILE) throw new RpcError('too_large', `That's ${humanSize(data.length)}; files are ${humanSize(MAX_FILE)} at most.`)
+      name = (name || 'file').slice(0, 200)
+      const mime = String(p.mime || '') || mimeOf(name)
+      const caption = String(p.text ?? p.caption ?? '').slice(0, 4000)
+      if (p.agent === true && [...caption].length > AGENT_MAX_CHARS) throw new RpcError('too_long', `Captions you write are ${AGENT_MAX_CHARS} characters at most.`)
+      const thumb = typeof p.thumb === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(p.thumb) && p.thumb.length <= MAX_THUMB ? p.thumb : undefined
+      const sha256 = createHash('sha256').update(data).digest('hex')
+      const sealed = sealFile(data)
+      if (!cfg.deviceToken) throw new RpcError('not_signed_in', 'Not signed in to yapping yet.')
+      const { id } = await api().putBlob(sealed.ciphertext)
+      const attachment = { type: 'file', title: name, subtitle: `${humanSize(data.length)} · ${mime}`, name, mime, size: data.length, ...(thumb ? { thumb } : {}), blob: { id, key: sealed.key, sha256 } }
+      const ev = originate(chat, { kind: 'message', text: caption, attachment, ...(p.agent === true ? { assistedBy: harnessOf(p) } : {}) })
+      markRead(chat, false)
+      return { ok: true, message: store.message(ev.id) }
+    },
+
+    // Fetch a file someone sent: download, check, decrypt. On your own computer
+    // it's saved under ~/.yapping/files and the path comes back; the bytes come
+    // back too (base64) when small enough or when asked (inline).
+    async fetch_file(p) {
+      needMe()
+      const msgId = String(p.msgId ?? p.id ?? '')
+      const m = store.message(msgId)
+      if (!m?.attachment?.file) throw new RpcError('not_found', 'No file in that message.')
+      const ref = store.get(`file:${msgId}`)
+      if (!ref) throw new RpcError('not_found', "This node doesn't have the key for that file (it was sent before this device joined).")
+      const { id, key, sha256 } = JSON.parse(ref)
+      const plain = openFile(await api().getBlob(id), key)
+      if (!plain) throw new RpcError('bad_file', "That file couldn't be decrypted.")
+      if (sha256 && createHash('sha256').update(plain).digest('hex') !== sha256) throw new RpcError('bad_file', "That file didn't match what was sent.")
+      const out: Json = { name: m.attachment.name || m.attachment.title, mime: m.attachment.mime || 'application/octet-stream', size: plain.length, from: store.user(m.from)?.name || m.from }
+      if (opts.localFiles !== false) {
+        const dir = joinPath(home, 'files')
+        mkdirSync(dir, { recursive: true, mode: 0o700 })
+        const path = joinPath(dir, `${msgId.slice(0, 8)}-${safeName(out.name)}`)
+        writeFileSync(path, plain, { mode: 0o600 })
+        out.path = path
+      }
+      if (p.inline === true || (p.inline !== false && plain.length <= INLINE_MAX) || opts.localFiles === false) {
+        if (plain.length > MAX_FILE) throw new RpcError('too_large', 'Too big to return inline.')
+        out.data = Buffer.from(plain).toString('base64')
+      }
+      return out
     },
 
     // The agent holds something ready for its owner: an assist in `ready`.

@@ -253,7 +253,8 @@ export async function connectMcp({ timeout = 2500, onWaiting } = {}) {
   await Promise.race([app.connect(), new Promise((_, rej) => setTimeout(() => rej(new Error('no host')), timeout))])
 
   async function call(method, p = {}) {
-    const r = await app.callServerTool({ name: `yap_${method === 'send' ? 'send_own' : method}`, arguments: p })
+    const tool = { send: 'send_own', send_file: 'send_file_own', fetch_file: 'file_data' }[method] || method
+    const r = await app.callServerTool({ name: `yap_${tool}`, arguments: p })
     const text = r?.content?.find?.((c) => c.type === 'text')?.text
     if (r?.isError) unwrap({ error: { message: text || 'Something went wrong', ...(r.structuredContent?.error && typeof r.structuredContent.error === 'object' ? r.structuredContent.error : {}) } })
     let v = r?.structuredContent

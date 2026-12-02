@@ -85,7 +85,27 @@ export function mount(root, yap) {
     return w >= 760 ? 'full' : 'panel'
   }
 
+  // Room for what the host draws over us. Phone apps (Claude on Android,
+  // iOS) float a close button and title at the top and their own composer at
+  // the bottom over a fullscreen app; they should report it as safeAreaInsets.
+  // If a phone host reports nothing, leave room for those controls anyway.
+  const PHONE_CHROME = { top: 120, bottom: 145 }
+  function applyInsets() {
+    const de = document.documentElement
+    const sa = yap.host.safeAreaInsets || {}
+    const phone = yap.host.platform === 'mobile' || matchMedia('(pointer: coarse)').matches
+    const overlaid = yap.kind === 'mcp-app' && yap.host.displayMode === 'fullscreen' && phone
+    const told = (sa.top || 0) + (sa.bottom || 0) > 0
+    const top = told ? sa.top || 0 : overlaid ? PHONE_CHROME.top : 0
+    const bottom = told ? sa.bottom || 0 : overlaid ? PHONE_CHROME.bottom : 0
+    de.style.setProperty('--sa-t', `${top}px`)
+    de.style.setProperty('--sa-b', `${bottom}px`)
+    de.style.setProperty('--sa-l', `${sa.left || 0}px`)
+    de.style.setProperty('--sa-r', `${sa.right || 0}px`)
+  }
+
   function applyTheme() {
+    applyInsets()
     const de = document.documentElement
     const t = params.get('theme') || yap.host.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
     de.dataset.theme = t
@@ -186,24 +206,6 @@ export function mount(root, yap) {
     const h = NAMES[o.harness] || S.harnesses?.[o.harness]?.name
     return `<i class="st ${on ? 'on' : ''}"></i>${on ? (h ? `in ${esc(h)}` : 'online') : h ? `away · works in ${esc(h)}` : 'away'}`
   }
-  function seesSwitch(c) {
-    const on = sees(c)
-    return `<button class="sees ${on ? 'on' : ''}" data-sees="${on ? 0 : 1}" role="switch" aria-checked="${on}" title="${on ? `Turn off: ${HOST_NAME()} stops reading this chat` : `Let ${HOST_NAME()} read this chat and offer to help`}">
-      <span class="sees-c">${mark(HOST(), { state: on ? 'idle' : 'sleeping', size: 15 })}</span>
-      <span class="sees-t">${esc(HOST_NAME())} ${on ? 'can' : 'can’t'} see this chat</span>
-      <span class="sw"><i></i></span></button>`
-  }
-  // The other side's agents that can read this chat. Only shown when the data
-  // says so (a member's flag in chat.sees); never guessed.
-  function peerSees(c) {
-    if (net(c)) return ''
-    const on = c.members.filter((id) => id !== ME() && c.sees?.[id] && S.users[id])
-    if (!on.length) return ''
-    const names = on.map((id) => `${String(S.users[id].name || 'Someone').split(/\s+/)[0]}’s ${agentOf(S.users[id])}`)
-    const list = names.length === 1 ? names[0] : names.length === 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
-    const tip = `${list} can read messages here to help ${on.length === 1 ? 'them' : 'them out'}. Agents never post in the chat; only what a person approves gets sent.`
-    return `<div class="ch-peers" title="${esc(tip)}"><span class="ch-peers-c">${mark(S.users[on[0]].harness || S.users[on[0]].agent, { state: 'idle', size: 12 })}</span><span>${esc(list)} can see this chat</span></div>`
-  }
   function renderHead() {
     const c = chat()
     if (!c) return
@@ -212,7 +214,7 @@ export function mount(root, yap) {
     const full = L === 'panel' && ui.expanded && yap.supports('fullscreen') ? `<button class="ib" data-fullscreen="1" title="Open full screen">${I.expand}</button>` : ''
     $('.ch').innerHTML = `${back}
       <div class="ch-who">${chatAv(c, 34)}<span class="ch-t"><span class="ch-n"><b>${esc(c.kind === 'group' ? c.title : title(c))}</b>${chip(net(c))}</span><small>${presence(c)}</small></span></div>
-      ${full}${c.draft ? '' : seesSwitch(c)}${peerSees(c)}`
+      ${full}`
   }
 
   // ───────────── messages ─────────────
@@ -237,10 +239,15 @@ export function mount(root, yap) {
     if (a.type === 'event') {
       const [d] = String(a.subtitle || '').split(' ')
       icon = `<span class="at-date"><small>${esc(d)}</small><b>${esc((String(a.subtitle).match(/\d{1,2}:\d{2}/) || [''])[0])}</b></span>`
-    } else if (a.type === 'file') icon = `<span class="at-ic file">${esc((String(a.title).split('.').pop() || 'FILE').slice(0, 4).toUpperCase())}</span>`
-    else icon = `<span class="at-ic link">${I.link}</span>`
+    } else if (a.type === 'file') {
+      // A real file (yapping send_file): a thumbnail for pictures and videos, else its type.
+      const th = typeof a.thumb === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(a.thumb) ? a.thumb : ''
+      icon = th ? `<img class="at-th" src="${th}" alt="">` : `<span class="at-ic file">${esc((String(a.title).split('.').pop() || 'FILE').slice(0, 4).toUpperCase())}</span>`
+    } else icon = `<span class="at-ic link">${I.link}</span>`
     const cta = a.type === 'event' ? 'Add to calendar' : a.type === 'file' ? 'Open' : 'Open link'
-    return `<div class="attach ${esc(a.type)}">${icon}<span class="at-b"><b>${esc(a.title)}</b><small>${esc(a.subtitle)}</small></span>${a.url ? `<button class="at-cta" data-url="${esc(a.url)}">${cta}</button>` : `<span class="at-cta">${cta}</span>`}</div>`
+    const btn = a.file ? `<button class="at-cta" data-file="${esc(m.id)}">${cta}</button>` : a.url ? `<button class="at-cta" data-url="${esc(a.url)}">${cta}</button>` : `<span class="at-cta">${cta}</span>`
+    const cap = a.file && m.text ? `<div class="at-cap">${esc(m.text)}</div>` : ''
+    return `<div class="attach ${esc(a.type)}${a.thumb ? ' has-th' : ''}">${icon}<span class="at-b"><b>${esc(a.title)}</b><small>${esc(a.subtitle)}</small></span>${btn}</div>${cap}`
   }
   // Exactly what will be sent if you say yes. Everything here came from an
   // agent: escaped, and a URL is a link only when it's https.
@@ -398,7 +405,7 @@ export function mount(root, yap) {
       <div class="mn-k mn-sep">Bring in your other chats</div>
       <button class="mn-row" data-link="whatsapp"><span class="mn-ic net-bg-whatsapp">${netGlyph('whatsapp', 15)}</span><span class="mn-b"><b>${wa.st === 'linked' ? 'WhatsApp' : 'Connect WhatsApp'}</b><small>${wa.st === 'linked' ? `Connected${wa.account ? ` · ${esc(wa.account)}` : ''}` : wa.st === 'linking' ? 'Waiting for your phone' : 'Scan a code with your phone'}</small></span>${wa.st === 'linked' ? `<span class="mn-ok">${I.check}</span>` : I.chev}</button>
       <button class="mn-row" ${sl.st === 'linked' ? '' : 'data-link="slack"'}><span class="mn-ic net-bg-slack">${netGlyph('slack', 14)}</span><span class="mn-b"><b>${sl.st === 'linked' ? 'Slack' : 'Connect Slack'}</b><small>${sl.st === 'linked' ? 'Connected' : 'Your workspace DMs'}</small></span>${sl.st === 'linked' ? `<span class="mn-ok">${I.check}</span>` : I.chev}</button>
-      <div class="mn-foot">${mark(HOST(), { state: 'sleeping', size: 13 })}<span>${esc(HOST_NAME())} only sees chats you switch on.</span></div>`
+      <div class="mn-foot">${mark(HOST(), { state: 'sleeping', size: 13 })}<span>${esc(HOST_NAME())} can read your chats and send short messages for you.</span></div>`
   }
   function renderLink() {
     const el = $('.linkv')
@@ -558,6 +565,61 @@ export function mount(root, yap) {
     el.hidden = !ui.notice
     el.textContent = ui.notice || ''
   }
+  // ───────────── files ─────────────
+  const MAX_UPLOAD = 25 * 1024 * 1024
+  const b64 = (buf) => { let s = ''; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s) }
+  async function openFile(msgId) {
+    flash('Opening…')
+    const r = await yap.call('fetch_file', { msgId })
+    if (!r?.data) throw new Error('That file is too big to open here.')
+    const bytes = Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0))
+    const url = URL.createObjectURL(new Blob([bytes], { type: r.mime || 'application/octet-stream' }))
+    if (/^image\//.test(r.mime || '')) {
+      const v = document.createElement('div')
+      v.className = 'viewer'
+      v.innerHTML = `<img alt="${esc(r.name)}"><div class="viewer-bar"><a download="${esc(r.name)}">Save</a><button type="button" data-close-view="1">Close</button></div>`
+      v.querySelector('img').src = url
+      v.querySelector('a').href = url
+      root.append(v)
+    } else {
+      const a = document.createElement('a')
+      a.href = url; a.download = r.name || 'file'
+      document.body.append(a); a.click(); a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    }
+  }
+  function closeView() { root.querySelectorAll('.viewer').forEach((v) => { const i = v.querySelector('img'); if (i?.src) URL.revokeObjectURL(i.src); v.remove() }) }
+  // A small JPEG preview drawn on this device, so the chat shows what a picture or video is.
+  async function thumbOf(file) {
+    try {
+      let src, w, h, el
+      if (file.type.startsWith('image/')) {
+        el = new Image(); src = URL.createObjectURL(file); el.src = src; await el.decode(); w = el.naturalWidth; h = el.naturalHeight
+      } else if (file.type.startsWith('video/')) {
+        el = document.createElement('video'); el.muted = true; el.playsInline = true; el.preload = 'auto'; src = URL.createObjectURL(file); el.src = src
+        await new Promise((ok, no) => { el.onloadeddata = ok; el.onerror = no; setTimeout(no, 5000) })
+        el.currentTime = Math.min(0.5, (el.duration || 1) / 2); await new Promise((ok) => { el.onseeked = ok; setTimeout(ok, 1500) })
+        w = el.videoWidth; h = el.videoHeight
+      } else return undefined
+      const k = Math.min(1, 240 / Math.max(w, h)); const c = document.createElement('canvas')
+      c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k))
+      c.getContext('2d').drawImage(el, 0, 0, c.width, c.height)
+      URL.revokeObjectURL(src)
+      for (const q of [0.7, 0.5, 0.35]) { const d = c.toDataURL('image/jpeg', q); if (d.length <= 80_000) return d }
+    } catch {}
+    return undefined
+  }
+  async function sendFiles(files) {
+    const c = chat()
+    if (!c) return
+    for (const f of files) {
+      if (f.size > MAX_UPLOAD) { flash(`${f.name} is over 25 MB`); continue }
+      flash(`Sending ${f.name}…`)
+      const [data, thumb] = await Promise.all([f.arrayBuffer().then(b64), thumbOf(f)])
+      await act(yap.call('send_file', { chat: c.draft ? c.draftWith : ui.cur, data, name: f.name || 'file', mime: f.type || undefined, ...(thumb ? { thumb } : {}) }))
+    }
+  }
+
   function flash(msg) {
     ui.notice = msg
     renderNotice()
@@ -655,6 +717,7 @@ export function mount(root, yap) {
     }
     act(yap.call('send', { chat: ui.cur, text, replyTo }))
   })
+  $('.composer input[type=file]').addEventListener('change', (e) => { const fs = [...e.target.files]; e.target.value = ''; sendFiles(fs) })
   let lastTyping = 0
   input.addEventListener('input', () => {
     autosize()
@@ -696,6 +759,9 @@ export function mount(root, yap) {
     if (d.reply) { ui.replyTo = d.reply; renderFoot(); input.focus(); return }
     if (d.cancelReply) { ui.replyTo = null; return renderFoot() }
     if (d.sees) return act(yap.call('set_sees', { chat: ui.cur, on: d.sees === '1' }))
+    if (d.file) return act(openFile(d.file))
+    if (d.attach) return $('.composer input[type=file]').click()
+    if (d.closeView) return closeView()
     if (d.approve) return act(yap.call('approve', { id: d.approve }))
     if (d.dismiss) return act(yap.call('dismiss', { id: d.dismiss }))
     if (d.observe) { ui.observeFollow = false; ui.observe = ui.observe === d.observe ? null : d.observe; return layout() === 'compact' ? renderCompact() : renderSheet() }
@@ -780,6 +846,8 @@ export const SKELETON = `
     <div class="bridge-line" hidden></div>
     <div class="replying"></div>
     <form class="composer" autocomplete="off">
+      <button type="button" class="attach-btn" data-attach="1" title="Send a file" aria-label="Send a file">${I.clip}</button>
+      <input type="file" multiple hidden>
       <textarea rows="1" placeholder="Message" aria-label="Message"></textarea>
       <button type="submit" class="send" title="Send">${I.send}</button>
     </form>

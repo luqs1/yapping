@@ -90,3 +90,20 @@ export function open(env: Envelope, fromBoxPub: string, keys: Keys): Record<stri
     return null
   }
 }
+
+// Files: a fresh key per file; nonce prepended to the box. The key goes in
+// the (sealed) message event, the ciphertext to the server's blob store.
+export function sealFile(plain: Uint8Array): { key: string; ciphertext: Uint8Array } {
+  const key = nacl.randomBytes(nacl.secretbox.keyLength)
+  const nonce = nacl.randomBytes(nacl.secretbox.nonceLength)
+  const box = nacl.secretbox(plain, nonce, key)
+  const out = new Uint8Array(nonce.length + box.length)
+  out.set(nonce); out.set(box, nonce.length)
+  return { key: b64(key), ciphertext: out }
+}
+
+export function openFile(ciphertext: Uint8Array, key: string): Uint8Array | null {
+  const n = nacl.secretbox.nonceLength
+  if (ciphertext.length <= n) return null
+  return nacl.secretbox.open(ciphertext.subarray(n), ciphertext.subarray(0, n), unb64(key))
+}

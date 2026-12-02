@@ -65,6 +65,29 @@ async function connectApp(cookie: string, name = 'Claude') {
   }
 }
 
+
+// tools/call returning the raw MCP result (content blocks and all).
+const appTokens = new Map<string, string>()
+async function rawTool(cookie: string, name: string, args: Record<string, unknown>) {
+  let tok = appTokens.get(cookie)
+  if (!tok) {
+    const redirectUri = 'https://claude.ai/api/mcp/auth_callback'
+    const reg = await (await fetch(`${base}/oauth/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'Claude', redirect_uris: [redirectUri], token_endpoint_auth_method: 'none', grant_types: ['authorization_code'] }) })).json() as any
+    const { verifier, challenge } = pkce()
+    const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: redirectUri, state: 's', code_challenge: challenge, code_challenge_method: 'S256', scope: 'yap', resource: `${base}/mcp` })
+    const html = await (await fetch(`${base}/oauth/authorize?${q}`, { headers: { cookie } })).text()
+    const reqId = html.match(/name="request" value="([^"]+)"/)![1]
+    const res = await fetch(`${base}/oauth/authorize`, { method: 'POST', redirect: 'manual', headers: { cookie, origin: base, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ request: reqId, decision: 'allow' }) })
+    const code = new URL(res.headers.get('location')!).searchParams.get('code')!
+    tok = ((await (await fetch(`${base}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: reg.client_id, code_verifier: verifier, resource: `${base}/mcp` }) })).json()) as any).access_token as string
+    appTokens.set(cookie, tok)
+  }
+  const r = await fetch(`${base}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-11-25' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })
+  const body = await rpcBody(r)
+  if (body.result?.isError) throw new Error(body.result.content[0].text)
+  return body.result
+}
+
 const devicesOf = (userId: string) => s.ctx.db.query<any, [string]>('SELECT * FROM devices WHERE user_id = ?').all(userId)
 const messagesIn = async (tool: (n: string, a?: any) => Promise<any>) => {
   const st = await tool('yap_sync', { since: 0 })
@@ -171,6 +194,76 @@ describe('a person with no Mac, in the Claude app', () => {
   })
 })
 
+const PNG_1x1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+describe('files between people with no Mac', () => {
+  let una: any, vic: any, unaApp: any, vicApp: any
+  beforeAll(async () => {
+    una = await login(base, 'una@example.com', { name: 'Una' })
+    vic = await login(base, 'vic@example.com', { name: 'Vic' })
+    unaApp = await connectApp(una.cookie); vicApp = await connectApp(vic.cookie)
+    await unaApp('yap_inbox'); await vicApp('yap_inbox')
+    await befriend(base, una, vic)
+    await until(async () => (await unaApp('yap_contacts')).items?.some((u: any) => u.id === vic.user.id))
+  })
+
+  test('a picture goes over as one compact item, and the other side opens it as an image', async () => {
+    const thumb = `data:image/png;base64,${PNG_1x1}`
+    const sent = await unaApp('yap_send_file', { chat: 'vic@example.com', data: PNG_1x1, name: 'screenshot.png', text: 'the bug', thumb })
+    expect(sent.ok).toBe(true)
+    const got = await until(async () => (await messagesIn(vicApp)).find((m) => m.attachment?.name === 'screenshot.png'))
+    expect(got).toMatchObject({ kind: 'attachment', text: 'the bug', attachment: { type: 'file', file: true, mime: 'image/png', size: 70, thumb } })
+    expect(got.attachment.blob).toBeUndefined() // the key never reaches the UI or the model
+    const r = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }) // (keep the server warm)
+    expect(r.status).toBe(401)
+    const opened = await (async () => {
+      // tools/call by hand: the result's content carries the image itself.
+      const tool = vicApp
+      return tool('yap_fetch_file', { msgId: got.id })
+    })()
+    expect(opened).toMatchObject({ name: 'screenshot.png', mime: 'image/png', size: 70, from: 'Una' })
+  })
+
+  test('fetch returns the picture as image content the model can see', async () => {
+    const got = (await messagesIn(vicApp)).find((m) => m.attachment?.name === 'screenshot.png')
+    const raw = await rawTool(vic.cookie, 'yap_fetch_file', { msgId: got.id })
+    expect(raw.content[0]).toEqual({ type: 'image', data: PNG_1x1, mimeType: 'image/png' })
+  })
+
+  test('the server only ever holds ciphertext, and strangers cannot download it', async () => {
+    const marker = `secret-file-contents-${Math.random()}`
+    await unaApp('yap_send_file', { chat: 'vic@example.com', data: Buffer.from(marker).toString('base64'), name: 'notes.txt' })
+    const got = await until(async () => (await messagesIn(vicApp)).find((m) => m.attachment?.name === 'notes.txt'))
+    const raw = await rawTool(vic.cookie, 'yap_fetch_file', { msgId: got.id })
+    expect(raw.content[0]).toEqual({ type: 'text', text: marker })
+    const { readdirSync } = await import('node:fs')
+    const dir = join(dataDir, 'blobs')
+    const files = readdirSync(dir).map((f) => readFileSync(join(dir, f)))
+    expect(files.length).toBeGreaterThan(0)
+    for (const b of files) expect(b.includes(marker)).toBe(false)
+    expect(readFileSync(join(dataDir, 'server.db')).includes(marker)).toBe(false)
+    // A blob id alone gets a stranger nothing.
+    const blobId = s.ctx.db.query<any, []>('SELECT id FROM blobs ORDER BY created_at DESC LIMIT 1').get().id
+    const stranger = await login(base, 'stranger@example.com', { name: 'Stranger' })
+    expect((await fetch(`${base}/api/blobs/${blobId}`, { headers: { cookie: stranger.cookie } })).status).toBe(404)
+    expect((await fetch(`${base}/api/blobs/${blobId}`)).status).toBe(401)
+  })
+
+  test("captions are held to a tweet, files aren't sent into a hidden chat", async () => {
+    await expect(unaApp('yap_send_file', { chat: 'vic@example.com', data: PNG_1x1, name: 'a.png', text: 'x'.repeat(281) })).rejects.toThrow(/280/)
+    const chat = (await unaApp('yap_inbox')).chats.find((c: any) => c.title === 'Vic')
+    await unaApp('yap_set_sees', { chat: chat.chat, on: false })
+    await expect(unaApp('yap_send_file', { chat: chat.chat, data: PNG_1x1, name: 'a.png' })).rejects.toThrow(/can't see/)
+    await unaApp('yap_set_sees', { chat: chat.chat, on: true })
+  })
+
+  test('a hosted node never reads a path on the server', async () => {
+    // The phone apps' tool has no `path` at all; asking the node directly is refused.
+    const raw = await rawTool(una.cookie, 'yap_send_file', { chat: 'vic@example.com', data: PNG_1x1, name: 'x.png', path: '/etc/passwd' })
+    expect(raw.structuredContent.message.attachment.size).toBe(70)
+    await expect(s.ctx.hosted.node(una.user.id)!.call('send_file', { chat: 'vic@example.com', path: '/etc/passwd' })).rejects.toThrow(/data/)
+  })
+})
+
 describe('messaging someone who has never opened yapping', () => {
   test('the message waits with the sender and arrives once they do', async () => {
     const oli = await login(base, 'oli@example.com', { name: 'Oli' })
@@ -222,6 +315,20 @@ describe('a person with no Mac and a person with one', () => {
     await until(() => (Object.values((finnNode.call('state') as any)) && true) && (finnNode.store.chats().some((c: any) => finnNode.store.messages(c.id, 50).some((m: any) => m.text === 'erin on her phone'))))
     await finnNode.call('send', { chat: 'erin@example.com', text: 'finn at his mac' })
     await until(async () => (await messagesIn(erinApp)).find((m) => m.text === 'finn at his mac'))
+  })
+
+  test('a file from the phone lands on the Mac, saved to disk', async () => {
+    const body = `from erin's phone ${Math.random()}`
+    await erinApp('yap_send_file', { chat: 'finn@example.com', data: Buffer.from(body).toString('base64'), name: 'log.txt' })
+    const m = await until(() => finnNode.store.chats().flatMap((c: any) => finnNode.store.messages(c.id, 50)).find((x: any) => x.attachment?.name === 'log.txt'))
+    const f: any = await finnNode.call('fetch_file', { msgId: m.id })
+    expect(f.path).toStartWith(join(finnHome, 'files'))
+    expect(readFileSync(f.path, 'utf8')).toBe(body)
+    // And back: the Mac sends a file by path.
+    const back = join(finnHome, 'reply.txt'); writeFileSync(back, 'got it, thanks')
+    await finnNode.call('send_file', { chat: 'erin@example.com', path: back })
+    const r = await until(async () => (await messagesIn(erinApp)).find((x) => x.attachment?.name === 'reply.txt'))
+    expect(r.attachment.size).toBe(14)
   })
 
   test("Finn's Mac does not get a hosted node", async () => {
