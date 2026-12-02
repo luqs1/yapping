@@ -31,7 +31,7 @@ import { loadConfig, saveConfig, type Config, type User } from './paths'
 import { serverApi, type ServerDevice } from './server-api'
 import { openStore, type Device, type Json } from './store'
 
-export const VERSION = '0.1.0'
+export const VERSION = '0.2.0'
 
 // An RPC failure with a code the UI and MCP can show as-is.
 export class RpcError extends Error {
