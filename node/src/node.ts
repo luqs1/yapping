@@ -55,6 +55,10 @@ export type WireEvent = {
   msgId?: string
   replyTo?: string // (our addition: threads replies)
   assistedBy?: string
+  // Who wrote it: a person typing, or an agent (signed with the event, so the
+  // other side's agent knows too). approved: an agent wrote it, its owner said yes.
+  author?: 'human' | 'agent'
+  approved?: boolean
   sig?: string
 }
 
@@ -90,6 +94,8 @@ export const AGENT_MAX_CHARS = 280 // an agent's own sends: a tweet at most
 export const MAX_FILE = 25 * 1024 * 1024 // per file; the server stores the encrypted bytes for 30 days
 const MAX_THUMB = 80 * 1024 // a data: URL, made by whoever sends (the UI draws one for pictures and videos)
 const INLINE_MAX = 8 * 1024 * 1024 // fetch_file returns the bytes inline up to this size
+const AGENT_NAMES: Record<string, string> = { claude: 'Claude', chatgpt: 'ChatGPT', codex: 'Codex', opencode: 'opencode', pi: 'pi' }
+const agentName = (h: string) => AGENT_NAMES[h] || h || 'An agent'
 const humanSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`)
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', json: 'application/json', csv: 'text/csv', zip: 'application/zip' }
 const mimeOf = (name: string) => MIME[name.split('.').pop()!.toLowerCase()] || 'application/octet-stream'
@@ -331,6 +337,9 @@ export async function startNode(opts: NodeOpts) {
     ...(ev.replyTo ? { replyTo: ev.replyTo } : {}),
     ...(ev.attachment ? { attachment: ev.attachment } : {}),
     ...(ev.assistedBy ? { assistedBy: ev.assistedBy } : {}),
+    // Older events have no author: anything an agent helped with counts as the agent's.
+    author: ev.author === 'agent' || ev.author === 'human' ? ev.author : ev.assistedBy ? 'agent' : 'human',
+    ...(ev.approved ? { approved: true } : {}),
   })
 
   // Fold one wire event into the store. Used for what arrives and for what
@@ -837,6 +846,8 @@ export async function startNode(opts: NodeOpts) {
           ...(m.replyTo ? { replyTo: m.replyTo } : {}),
           ...(Object.keys(m.reactions || {}).length ? { reactions: m.reactions } : {}),
           ...(m.assistedBy ? { assistedBy: m.assistedBy } : {}),
+          author: m.author || (m.assistedBy ? 'agent' : 'human'),
+          ...(m.approved ? { approved: true } : {}),
         })),
       }
     },
@@ -853,11 +864,14 @@ export async function startNode(opts: NodeOpts) {
       if (p.agent === true && [...text].length > AGENT_MAX_CHARS)
         throw new RpcError('too_long', `That's ${[...text].length} characters; messages you send for the user are capped at ${AGENT_MAX_CHARS}. Shorten it.`)
       if (chat.transport !== 'yap') {
-        const message = await sendBridged(chat, text, { replyTo: p.replyTo ? String(p.replyTo) : undefined })
+        // WhatsApp can't carry our author flag: say it in the words themselves.
+        const out = p.agent === true ? `🤖 ${agentName(harnessOf(p))}: ${text}` : text
+        const message = await sendBridged(chat, out, { replyTo: p.replyTo ? String(p.replyTo) : undefined, ...(p.agent === true ? { assistedBy: harnessOf(p) } : {}) })
         markRead(chat, false)
         return { ok: true, message }
       }
-      const ev = originate(chat, { kind: 'message', text, ...(p.replyTo ? { replyTo: String(p.replyTo) } : {}) })
+      const byAgent = p.agent === true
+      const ev = originate(chat, { kind: 'message', text, author: byAgent ? 'agent' : 'human', ...(byAgent ? { assistedBy: harnessOf(p) } : {}), ...(p.replyTo ? { replyTo: String(p.replyTo) } : {}) })
       markRead(chat, false)
       return { ok: true, message: store.message(ev.id) }
     },
@@ -900,7 +914,7 @@ export async function startNode(opts: NodeOpts) {
       if (!cfg.deviceToken) throw new RpcError('not_signed_in', 'Not signed in to yapping yet.')
       const { id } = await api().putBlob(sealed.ciphertext)
       const attachment = { type: 'file', title: name, subtitle: `${humanSize(data.length)} · ${mime}`, name, mime, size: data.length, ...(thumb ? { thumb } : {}), blob: { id, key: sealed.key, sha256 } }
-      const ev = originate(chat, { kind: 'message', text: caption, attachment, ...(p.agent === true ? { assistedBy: harnessOf(p) } : {}) })
+      const ev = originate(chat, { kind: 'message', text: caption, attachment, author: p.agent === true ? 'agent' : 'human', ...(p.agent === true ? { assistedBy: harnessOf(p) } : {}) })
       markRead(chat, false)
       return { ok: true, message: store.message(ev.id) }
     },
@@ -965,11 +979,12 @@ export async function startNode(opts: NodeOpts) {
       if (chat.transport !== 'yap') {
         // Bridges carry text: a link or an invite goes as its words.
         const text = pl.kind === 'text' ? String(pl.text) : [pl.title, pl.subtitle, pl.url].filter(Boolean).map(String).join('\n')
-        const message = await sendBridged(chat, text, { assistedBy: a.agents?.[0]?.harness || agent() })
+        const by = a.agents?.[0]?.harness || agent()
+        const message = await sendBridged(chat, `🤖 ${agentName(by)}: ${text}`, { assistedBy: by })
         putAssist({ ...a, state: 'done', line: 'Sent', proposal: undefined, sentMsgId: message.id })
         return { ok: true, message }
       }
-      const ev = originate(chat, { kind: 'message', ...body, assistedBy: a.agents?.[0]?.harness || agent() })
+      const ev = originate(chat, { kind: 'message', ...body, author: 'agent', approved: true, assistedBy: a.agents?.[0]?.harness || agent() })
       putAssist({ ...a, state: 'done', line: 'Sent', proposal: undefined, sentMsgId: ev.id })
       return { ok: true, message: store.message(ev.id) }
     },

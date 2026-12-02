@@ -178,6 +178,25 @@ describe('a person with no Mac, in the Claude app', () => {
     await until(async () => (await messagesIn(bobApp)).find((m) => m.attachment?.title === 'Demo link'))
   })
 
+  test('two streams: the other side always knows whether a person or an agent wrote it', async () => {
+    const chat = (await aliceApp('yap_inbox')).chats.find((c: any) => c.title === 'Bob').chat
+    await aliceApp('yap_send_own', { chat, text: 'typed by alice herself' })
+    await aliceApp('yap_send', { chat, text: 'written by alice\'s claude' })
+    await aliceApp('yap_send_file', { chat, data: Buffer.from('log').toString('base64'), name: 'agent-log.txt' })
+    const p = await aliceApp('yap_propose', { chat, label: 'Send it?', action: 'Send', payload: { kind: 'text', text: 'drafted by claude, ok-ed by alice' } })
+    await aliceApp('yap_approve', { id: p.assist?.id ?? p.id })
+    const at = async (t: string) => until(async () => (await messagesIn(bobApp)).find((m) => m.text === t || m.attachment?.name === t))
+    expect((await at('typed by alice herself')).author).toBe('human')
+    expect(await at("written by alice's claude")).toMatchObject({ author: 'agent', assistedBy: 'claude' })
+    expect((await at('agent-log.txt')).author).toBe('agent')
+    expect(await at('drafted by claude, ok-ed by alice')).toMatchObject({ author: 'agent', approved: true })
+    // Bob's agent sees the same labels.
+    const bobChat = (await bobApp('yap_inbox')).chats.find((c: any) => c.title === 'Alice').chat
+    const read = (await bobApp('yap_read', { chat: bobChat, limit: 50 })).messages
+    expect(read.find((m: any) => m.text === 'typed by alice herself').author).toBe('human')
+    expect(read.find((m: any) => m.text === "written by alice's claude").author).toBe('agent')
+  })
+
   test('the server database never holds message text', () => {
     const db = readFileSync(join(dataDir, 'server.db'))
     const wal = existsSync(join(dataDir, 'server.db-wal')) ? readFileSync(join(dataDir, 'server.db-wal')) : Buffer.alloc(0)

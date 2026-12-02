@@ -169,8 +169,9 @@ describe('messages', () => {
     const { id } = await rpc('propose', { chat: MUM_CHAT, label: 'Say you\'re on the way?', action: 'Send', payload: { kind: 'text', text: 'on my way' } })
     expect(commands().filter((c) => c.cmd === 'send').at(-1).text).not.toBe('on my way') // nothing before approval
     const r = await rpc('approve', { id })
-    expect(r.message).toMatchObject({ text: 'on my way', via: 'whatsapp', assistedBy: 'claude' })
-    expect(commands().filter((c) => c.cmd === 'send').at(-1)).toMatchObject({ jid: MUM, text: 'on my way' })
+    // WhatsApp can't carry the author flag, so the words say an agent wrote them.
+    expect(r.message).toMatchObject({ text: '🤖 Claude: on my way', via: 'whatsapp', assistedBy: 'claude' })
+    expect(commands().filter((c) => c.cmd === 'send').at(-1)).toMatchObject({ jid: MUM, text: '🤖 Claude: on my way' })
   })
 })
 

@@ -312,7 +312,11 @@ export function mount(root, yap) {
       const mine = m.from === ME()
       const u = S.users[m.from]
       const cont = prev && prev.from === m.from && m.ts - prev.ts < 5 * 60000
-      const body = m.kind === 'attachment' ? `<div class="bubble att">${quote(m)}${attachmentHTML(m)}</div>` : `<div class="bubble">${quote(m)}${esc(m.text)}</div>`
+      // Two streams: what a person typed, and what an agent wrote. Never blur them.
+      const byAgent = (m.author || (m.assistedBy ? 'agent' : 'human')) === 'agent'
+      const ownerName = mine ? 'you' : String(u?.name || 'them').split(/\s+/)[0]
+      const agentTag = byAgent ? `<div class="by-agent">${mark(m.assistedBy || HOST(), { state: 'idle', size: 12 })}<span>${esc(agentLabel(m.assistedBy))} · ${m.approved ? `approved by ${esc(ownerName)}` : `for ${esc(ownerName)}`}</span></div>` : ''
+      const body = m.kind === 'attachment' ? `<div class="bubble att ${byAgent ? 'agent' : ''}">${agentTag}${quote(m)}${attachmentHTML(m)}</div>` : `<div class="bubble ${byAgent ? 'agent' : ''}">${agentTag}${quote(m)}${esc(m.text)}</div>`
       html += `<div class="row ${mine ? 'mine' : 'them'} ${cont ? 'cont' : ''} ${fresh ? 'enter' : ''}" data-mid="${esc(m.id)}">
         ${!mine && group ? `<span class="row-av">${cont ? '' : av(u, 26)}</span>` : ''}
         <div class="bw">${!mine && group && !cont ? `<span class="who" style="--c:${esc(u?.color || '#888')}">${esc(u?.name)}</span>` : ''}${body}${reactions(m)}${hoverBar(m)}</div></div>`
@@ -320,7 +324,7 @@ export function mount(root, yap) {
       const next = list[i + 1]
       if (!next || next.from !== m.from || next.ts - m.ts > 5 * 60000 || m.assistedBy || a) {
         const via = m.via && m.via !== 'yap' && !mine && c.transport === 'yap' ? ` · ${esc(netName(m.via))}` : ''
-        html += `<div class="metarow ${mine ? 'mine' : ''} ${group && !mine ? 'ind' : ''}">${m.assistedBy ? `<button class="with" data-observe-msg="${esc(m.id)}" title="${esc(`Sent with ${agentLabel(m.assistedBy)}’s help. Tap to see what it did`)}">${mark(m.assistedBy, { state: 'idle', size: 11 })}sent with ${esc(agentLabel(m.assistedBy))}</button> · ` : ''}${helpers.time(m.ts)}${via}</div>`
+        html += `<div class="metarow ${mine ? 'mine' : ''} ${group && !mine ? 'ind' : ''}">${m.assistedBy && !byAgent ? `<button class="with" data-observe-msg="${esc(m.id)}" title="${esc(`Sent with ${agentLabel(m.assistedBy)}’s help. Tap to see what it did`)}">${mark(m.assistedBy, { state: 'idle', size: 11 })}sent with ${esc(agentLabel(m.assistedBy))}</button> · ` : ''}${helpers.time(m.ts)}${via}</div>`
       }
       if (a) html += `<div class="under ${mine ? 'mine' : ''} ${group && !mine ? 'ind' : ''}">${assistHTML(a)}</div>`
       // "What it did" opens in the flow, right under its card, so it pushes
