@@ -128,6 +128,17 @@ describe('a person with no Mac, in the Claude app', () => {
     expect(read.messages.map((m: any) => m.text)).toContain('hey alice')
   })
 
+  test('from a phone with no sidebar, Claude can make invites and is told where the switch is', async () => {
+    const inv = await aliceApp('yap_invite')
+    expect(inv.url).toStartWith(`${base}/i/`)
+    const contacts = await aliceApp('yap_contacts')
+    expect(contacts.items.map((u: any) => u.name)).toContain('Bob')
+    const chat = (await aliceApp('yap_inbox')).chats.find((c: any) => c.title === 'Bob')
+    await aliceApp('yap_set_sees', { chat: chat.chat, on: false })
+    await expect(aliceApp('yap_read', { chat: chat.chat })).rejects.toThrow(`${base}/chats`)
+    await aliceApp('yap_set_sees', { chat: chat.chat, on: true })
+  })
+
   test('proposals still wait for the person', async () => {
     const chat = (await aliceApp('yap_inbox')).chats.find((c: any) => c.title === 'Bob')
     const p = await aliceApp('yap_propose', { chat: chat.chat, label: 'Send Bob the demo link?', action: 'Send', payload: { kind: 'link', title: 'Demo link', url: 'https://example.com/demo' } })

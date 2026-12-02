@@ -243,8 +243,11 @@ describe('mcp', () => {
     expect(t.yap_read.annotations.readOnlyHint).toBe(true)
     expect(t.yap_send.annotations.destructiveHint).toBe(true)
     expect(t.yap_send._meta.ui.visibility).toEqual(['model'])
-    for (const name of ['yap_sync', 'yap_approve', 'yap_dismiss', 'yap_set_sees', 'yap_react', 'yap_mark_read', 'yap_bridge', 'yap_send_own', 'yap_create_chat', 'yap_contacts', 'yap_invite'])
+    for (const name of ['yap_sync', 'yap_approve', 'yap_dismiss', 'yap_set_sees', 'yap_react', 'yap_mark_read', 'yap_bridge', 'yap_send_own', 'yap_create_chat'])
       expect(t[name]._meta.ui.visibility).toEqual(['app'])
+    // Safe for the model as well (phones may have no sidebar): contacts and invite links.
+    for (const name of ['yap_contacts', 'yap_invite']) expect(t[name]._meta.ui.visibility).toEqual(['model', 'app'])
+    expect(t.yap_contacts.annotations.readOnlyHint).toBe(true)
     expect(t.yap_inbox._meta.ui.resourceUri).toBe('ui://yapping/sidebar')
     expect(t.yap_inbox._meta['ui/resourceUri']).toBe('ui://yapping/sidebar')
     expect(t.yap_inbox._meta['openai/outputTemplate']).toBe('ui://yapping/sidebar')
