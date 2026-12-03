@@ -28,10 +28,10 @@ const groupUrl = (ctx: Ctx, g: GroupRow) => `${ctx.cfg.origin}/g/${g.code}`
 const byCode = (ctx: Ctx, code: string) => ctx.db.query<GroupRow, [string]>('SELECT * FROM groups WHERE code = ?').get(code)
 const byId = (ctx: Ctx, gid: string) => ctx.db.query<GroupRow, [string]>('SELECT * FROM groups WHERE id = ?').get(gid)
 export const memberIds = (ctx: Ctx, gid: string) =>
-  ctx.db.query<{ user_id: string }, [string]>('SELECT user_id FROM group_members WHERE group_id = ? ORDER BY joined_at').all(gid).map((r) => r.user_id)
+  ctx.db.query<{ user_id: string }, [string]>('SELECT user_id FROM group_members WHERE group_id = ? ORDER BY joined_at, rowid').all(gid).map((r) => r.user_id)
 const isMember = (ctx: Ctx, gid: string, userId: string) => !!ctx.db.query('SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?').get(gid, userId)
 const members = (ctx: Ctx, gid: string) =>
-  ctx.db.query<UserRow, [string]>('SELECT u.* FROM group_members m JOIN users u ON u.id = m.user_id WHERE m.group_id = ? ORDER BY m.joined_at').all(gid)
+  ctx.db.query<UserRow, [string]>('SELECT u.* FROM group_members m JOIN users u ON u.id = m.user_id WHERE m.group_id = ? ORDER BY m.joined_at, m.rowid').all(gid)
 
 const shape = (ctx: Ctx, g: GroupRow) => ({ id: g.id, chat: groupChatId(g), title: g.title, url: groupUrl(ctx, g), owner: g.owner_id, members: memberIds(ctx, g.id) })
 
