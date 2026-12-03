@@ -88,9 +88,10 @@ export type Refusal = { code: string; message: string }
 
 // Should this agent-stream send go out? `sentLastHour` counts our agent
 // messages to this chat; `theyAsked`: their agent wrote here in the last day.
-export function checkAgentSend(p: { tier: Tier; chars: number; file: boolean; sentLastHour: number; theyAsked: boolean; name: string }): Refusal | null {
+export function checkAgentSend(p: { tier: Tier; chars: number; file: boolean; sentLastHour: number; theyAsked: boolean; name: string; group?: boolean }): Refusal | null {
   const l = AGENT_LIMITS[p.tier]
-  const as = `${p.name} is ${p.tier === 'acquaintance' ? 'an acquaintance' : p.tier === 'group' ? 'a group-mate' : `in your ${p.tier} tier`}`
+  const who = p.tier === 'acquaintance' ? 'an acquaintance' : p.tier === 'group' ? 'a group-mate' : `someone in your ${p.tier} tier`
+  const as = p.group ? `${p.name} has ${who} in it` : `${p.name} is ${who.replace('someone in your', 'in your')}`
   if (!l.unprompted && !p.theyAsked)
     return { code: 'tier_unprompted', message: `${as}: your agent only answers theirs, and they haven't asked anything. If the user wants to share this, suggest it with yap_propose.` }
   if (p.file && !l.files)

@@ -45,7 +45,7 @@ export function policyGate(store: Store, me: () => string) {
   function agent(chat: Json, chars: number, file: boolean): Refusal | null {
     const recent = store.messages(chat.id, 200)
     return checkAgentSend({
-      tier: chatTier(chat), name: nameOf(chat), chars, file,
+      tier: chatTier(chat), name: nameOf(chat), chars, file, group: chat.kind !== 'dm',
       sentLastHour: recent.filter((m) => m.from === me() && m.author === 'agent' && m.ts > Date.now() - HOUR).length,
       theyAsked: recent.some((m) => m.from !== me() && m.author === 'agent' && m.ts > Date.now() - DAY),
     })
