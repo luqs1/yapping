@@ -22,27 +22,27 @@ const get = async (path: string, headers: Record<string, string> = {}) => {
 }
 
 describe('front page', () => {
-  test('shows the product, with alt text, and the Mac download', async () => {
-    const { html } = await get('/', { 'user-agent': MAC })
-    expect(html).toContain('<html lang="en" data-platform="mac">')
-    expect(html).toContain('src="/static/claude-desktop.jpg"')
-    expect(html).toMatch(/alt="The Claude desktop app with a yapping Chats panel/)
-    expect(html).toContain('href="/dl/yapping.mcpb"')
-  })
-
-  test('a phone gets the connector URL for the Claude and ChatGPT apps, no Mac needed', async () => {
+  test('says what it is, with one button: Continue with Google', async () => {
     const { html } = await get('/', { 'user-agent': IPHONE })
-    expect(html).toContain('data-platform="other"')
-    expect(html).toContain('Use yapping in the Claude or ChatGPT app.')
-    expect(html).toContain('kept on our server') // honest about where messages live
-    expect(html).toContain(`${base}/mcp`)
+    expect(html).toContain('yapping is a group chat that works inside Claude and ChatGPT.')
+    expect(html).toContain('href="/signin?next=/chats"')
+    expect(html).toContain('Continue with Google')
+    expect(html).toContain('href="/add"') // Add to Claude / ChatGPT
   })
 
-  test('the other places it works say what to install first', async () => {
+  test('is honest about where messages live, and points developers to GitHub', async () => {
     const { html } = await get('/')
-    expect(html).toContain(`curl -fsSL ${base}/install.sh | sh`)
-    expect(html).toContain('/plugin install yapping --marketplace luqs1/yapping')
-    expect(html).toContain('codex mcp add yapping -- yap mcp')
+    expect(html).toContain('kept on our server')
+    expect(html).toContain('end-to-end encrypted')
+    expect(html).toContain('href="/privacy"')
+    expect(html).toContain('href="https://github.com/luqs1/yapping"')
+  })
+
+  test('signed in, the buttons open your chats instead', async () => {
+    const { cookie } = await login(base, 'front@example.com')
+    const { html } = await get('/', { cookie })
+    expect(html).toContain('Open your chats')
+    expect(html).not.toContain('Continue with Google</a>')
   })
 
   test('the picture is served, and nothing outside static/ is', async () => {
