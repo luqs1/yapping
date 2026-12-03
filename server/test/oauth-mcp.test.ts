@@ -235,6 +235,22 @@ describe('mcp', () => {
     expect(r.result.instructions).toContain('Two streams, never blurred')
   })
 
+  // What Claude's and OpenAI's directory reviews check on every tool.
+  test('directory-ready: server icon and description, a title and both hints on every tool', async () => {
+    const init = await mcp('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'claude-ai', version: '1' } })
+    expect(init.result.serverInfo.description).toBeTruthy()
+    expect(init.result.serverInfo.icons[0]).toMatchObject({ src: `${base}/static/icon-512.png`, mimeType: 'image/png' })
+    const { result } = await mcp('tools/list')
+    for (const t of result.tools) {
+      expect(t.name.length).toBeLessThanOrEqual(64)
+      expect(t.title || t.annotations?.title).toBeTruthy()
+      expect(typeof t.annotations.readOnlyHint).toBe('boolean')
+      expect(typeof t.annotations.destructiveHint).toBe('boolean')
+      expect(typeof t.annotations.openWorldHint).toBe('boolean')
+      expect(t.description).toBeTruthy()
+    }
+  })
+
   test('tools/list: annotations, app-only visibility, ChatGPT entrypoints', async () => {
     const { result } = await mcp('tools/list')
     const t = Object.fromEntries(result.tools.map((x: any) => [x.name, x]))
