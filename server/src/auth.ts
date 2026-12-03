@@ -138,6 +138,33 @@ export function signout(ctx: Ctx, req: Request) {
 
 // ---- the account page ----------------------------------------------------
 
+// "Add a passkey": shown only when this browser can make one and the Clerk
+// instance has passkeys switched on (Dashboard › User & authentication ›
+// Passkeys; production needs Clerk Pro). If Clerk doesn't say, show it and
+// let createPasskey's own error explain. Google sign-in is untouched.
+const PASSKEY_JS = `
+  const box = document.getElementById('passkey'), note = document.getElementById('passkey-note'), btn = document.getElementById('add-passkey')
+  const on = Clerk.__internal_environment?.userSettings?.attributes?.passkey?.enabled
+  if (Clerk.user && window.PublicKeyCredential && on !== false) {
+    const have = Clerk.user.passkeys?.length || 0
+    if (have) { btn.textContent = 'Add another passkey'; note.textContent = 'You have ' + have + ' passkey' + (have > 1 ? 's' : '') + '. Add one for each device you use.' }
+    box.hidden = false
+    btn.onclick = async () => {
+      btn.disabled = true
+      try {
+        await Clerk.user.createPasskey()
+        btn.textContent = 'Passkey added'
+        note.textContent = 'Next time, choose “Use passkey” on the sign-in page.'
+      } catch (e) {
+        btn.disabled = false
+        const code = e?.errors?.[0]?.code || e?.name || ''
+        note.textContent = /NotAllowed|Abort|cancel/i.test(code) ? 'No passkey was added. Try again when you’re ready.'
+          : /not_allowed|disabled|feature/i.test(code) ? 'Passkeys aren’t switched on for yapping yet. Keep using Google.'
+          : (e?.errors?.[0]?.longMessage || 'That didn’t work. Please try again.')
+      }
+    }
+  }`
+
 // Where `yap open` points: the node's own page on the person's Mac, on the
 // node's default port (node/src/paths.ts DEFAULT_PORT). The server can't know
 // if it moved, so the page also says to run `yap open`.
@@ -179,6 +206,10 @@ export function accountPage(ctx: Ctx, req: Request) {
   const manage = ctx.cfg.clerk
     ? `<h1 style="font-size:18px">Signing in</h1>
     <p>Your email, phone, passkeys and connected accounts.</p>
+    <div id="passkey" hidden style="margin:0 0 12px">
+      <button type="button" id="add-passkey">Add a passkey</button>
+      <p class="muted" id="passkey-note" style="margin:8px 0 0">Sign in with Face ID, Touch ID or your phone next time. Google keeps working.</p>
+    </div>
     <button type="button" class="secondary" id="manage">Manage how you sign in</button>${clerkScripts(ctx)}`
     : ''
   return page('Your account', `
@@ -195,7 +226,7 @@ export function accountPage(ctx: Ctx, req: Request) {
     <form method="post" action="/account/invite" style="margin-bottom:28px"><button type="submit" class="secondary">Make an invite link</button></form>
     ${manage}
     <form method="post" action="/signout" style="margin-top:40px"><button class="link" type="submit">Sign out</button></form>`,
-    { platform: platformOf(req), ...(ctx.cfg.clerk ? { script: `window.addEventListener('load', async () => { ${CLERK_LOAD}; document.getElementById('manage').onclick = () => Clerk.openUserProfile() })` } : {}) })
+    { platform: platformOf(req), ...(ctx.cfg.clerk ? { script: `window.addEventListener('load', async () => { ${CLERK_LOAD}; document.getElementById('manage').onclick = () => Clerk.openUserProfile(); ${PASSKEY_JS} })` } : {}) })
 }
 
 export async function removeDevice(ctx: Ctx, req: Request, deviceId: string) {
