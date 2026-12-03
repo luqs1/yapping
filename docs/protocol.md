@@ -27,21 +27,23 @@ Three programs, one contract.
 
 ## Server HTTP API (JSON; `Authorization: Bearer <deviceToken>` for nodes, cookie for browsers)
 - `GET /api/me` → `{user, devices}`
-- `GET /api/contacts` → `[{user:{id,name,email,avatar}, relationship}]`
-- `PUT /api/relationships/:userId` `{relation?, tags?, notes?}`. This is the owner's private view of the relationship.
+- `GET /api/contacts` → `[{user:{id,name,email,avatar}, relationship:{tier, relation, tags, notes}}]`
+- `PUT /api/relationships/:userId` `{tier?, relation?, tags?, notes?}`. This is the owner's private view of the relationship. `tier` is `close | team | group | acquaintance` (docs/launch/relationships-and-groups.md); setting it stops automatic changes.
 - `GET /api/users/:id/devices` → `[{deviceId, boxPub, signPub, name, lastSeen}]`. Only for contacts.
 - `POST /api/invites` → `{code, url}`. `POST /api/invites/:code/accept`.
+- `POST /api/groups` `{title}` → `{id, chat, title, url, owner, members}`. `GET /api/groups` → yours. `POST /api/groups/:code/join`. `POST /api/groups/:id/leave`. The link page is `/g/:code`.
 
 ## Node ⇄ server WebSocket: `wss://yap.luqmaan.dev/ws/node` (Bearer deviceToken)
 Frames are JSON:
 - node → server `{t:'env', to:[deviceId…], env:{from, nonce, box}}`. The server delivers to online devices and puts the rest in the mailbox.
 - server → node `{t:'env', from:deviceId, env:{…}}`. The node acks with `{t:'ack', id}`. Mailbox items are deleted on ack.
 - server → node `{t:'presence', userId, online}` for contacts.
+- server → node `{t:'group', group:{id:'grp:<id>', title, members}}` when a group you are (or were) in changes, and `{t:'relationship', userId, tier}` when you set a tier.
 - server → node `{t:'rpc', id, method, params}`. This is the gateway: a chat host called `/mcp` as this user. The node answers `{t:'rpc_result', id, result}` or `{…, error}`.
 
 An envelope plaintext (`nacl.box` to the recipient device's boxPub, signed inside) is one **event**:
 `{v:0, kind:'message'|'reaction'|'read'|'typing', chat:{id, kind:'dm'|'group', members:[userId…], title?}, id, from:userId, ts, text?, attachment?, emoji?, msgId?, assistedBy?, sig}`.
-A chat id is `dm:<sortedUserIds>` for DMs and a uuid for groups. Each sender fans out one envelope per member device.
+A chat id is `dm:<sortedUserIds>` for DMs, `grp:<id>` for server groups (members from the server, not from events), and a uuid for other groups. Each sender fans out one envelope per member device.
 
 ## Chat hosts: `https://yap.luqmaan.dev/mcp` (Streamable HTTP, OAuth 2.1)
 - **OAuth:** discovery at `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`. It supports CIMD (a URL client_id), DCR at `/oauth/register`, PKCE S256, refresh tokens (`offline_access`), and loopback redirects on any port for Codex. The consent page is behind the same sign-in.
