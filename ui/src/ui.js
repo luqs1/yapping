@@ -405,7 +405,7 @@ export function mount(root, yap) {
       <button class="mn-row" data-invite="1"><span class="mn-ic mn-inv">${I.link}</span><span class="mn-b"><b>Invite someone</b><small>Get a link for a friend to join you</small></span>${I.chev}</button>
       ${ui.invite ? `<div class="mn-invite">${inviteHTML()}</div>` : ''}
       <div class="mn-k mn-sep">Bring in your other chats</div>
-      <button class="mn-row" data-link="whatsapp"><span class="mn-ic net-bg-whatsapp">${netGlyph('whatsapp', 15)}</span><span class="mn-b"><b>${wa.st === 'linked' ? 'WhatsApp' : 'Connect WhatsApp'}</b><small>${wa.st === 'linked' ? `Connected${wa.account ? ` · ${esc(wa.account)}` : ''}` : wa.st === 'linking' ? 'Waiting for your phone' : 'Scan a code with your phone'}</small></span>${wa.st === 'linked' ? `<span class="mn-ok">${I.check}</span>` : I.chev}</button>
+      <button class="mn-row" data-link="whatsapp"><span class="mn-ic net-bg-whatsapp">${netGlyph('whatsapp', 15)}</span><span class="mn-b"><b>${wa.st === 'linked' ? 'WhatsApp' : 'Connect WhatsApp'}</b><small>${wa.st === 'linked' ? `Connected${wa.account ? ` · ${esc(wa.account)}` : ''}` : wa.st === 'linking' ? 'Waiting for your phone' : prefersPhone() ? 'Link with your phone number' : 'Scan a code, or use your number'}</small></span>${wa.st === 'linked' ? `<span class="mn-ok">${I.check}</span>` : I.chev}</button>
       <button class="mn-row" ${sl.st === 'linked' ? '' : 'data-link="slack"'}><span class="mn-ic net-bg-slack">${netGlyph('slack', 14)}</span><span class="mn-b"><b>${sl.st === 'linked' ? 'Slack' : 'Connect Slack'}</b><small>${sl.st === 'linked' ? 'Connected' : 'Your workspace DMs'}</small></span>${sl.st === 'linked' ? `<span class="mn-ok">${I.check}</span>` : I.chev}</button>
       <div class="mn-foot">${mark(HOST(), { state: 'sleeping', size: 13 })}<span>${esc(HOST_NAME())} can read your chats and send short messages for you.</span></div>`
   }
@@ -418,14 +418,39 @@ export function mount(root, yap) {
     const n = L.network
     const nm = netName(n)
     let body = ''
-    if (L.phase === 'loading') body = `<div class="lk-wait"><span class="ell"><i></i><i></i><i></i></span><p>Asking your Mac for a code…</p></div>`
-    else if (L.phase === 'qr') {
+    if (L.phase === 'loading') body = `<div class="lk-wait"><span class="ell"><i></i><i></i><i></i></span><p>${L.phone ? 'Asking WhatsApp for your code…' : 'Asking your Mac for a code…'}</p></div>`
+    else if (L.phase === 'phone') {
+      // Link with phone number: everything happens on one phone, no QR to scan.
+      body = `<form class="lk-pf" data-network="${esc(n)}">
+        <label class="lk-lbl" for="lk-phone">Your ${esc(nm)} number</label>
+        <input id="lk-phone" class="lk-in" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+44 7700 900000" value="${esc(L.draft || '')}" required>
+        <p class="lk-help">${L.error ? `<span class="lk-err">${esc(L.error)}</span>` : 'Include your country code. You’ll type a short code into WhatsApp on this phone.'}</p>
+        <button class="btn-dark lk-go" type="submit">Get my code</button>
+      </form>
+      <button class="btn-text lk-alt" data-link-qr="${esc(n)}">Scan a QR code instead</button>`
+    } else if (L.phase === 'code') {
+      const left = Math.max(0, Math.round(((L.expiresAt || 0) - Date.now()) / 1000))
+      const expired = L.expiresAt && left <= 0
+      body = `<div class="lk-code ${expired ? 'expired' : ''}">
+        <p class="lk-for">Code for ${esc(L.phone || 'your phone')}</p>
+        <div class="lk-big" aria-label="Pairing code ${esc(L.pairCode.split('').join(' '))}">${esc(L.pairCode)}</div>
+        ${expired ? `<button class="btn-dark" data-link-phone="${esc(n)}" data-number="${esc(L.phone || '')}">Get a new code</button>` : `<button class="btn-dark" data-copy="${esc(L.pairCode)}">Copy code</button><p class="lk-left">Works for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</p>`}
+      </div>
+      <ol class="lk-steps lk-steps-code">
+        <li>Open <b>${esc(nm)}</b>. If a notification says <b>Enter code to link new device</b>, tap it and skip to step 3.</li>
+        <li>Go to <b>Settings</b> › <b>Linked devices</b> › <b>Link a device</b>, then tap <b>Link with phone number instead</b>.</li>
+        <li>Type or paste the code above.</li>
+      </ol>
+      <p class="lk-status"><span class="ell"><i></i><i></i><i></i></span>Waiting for ${esc(nm)}</p>
+      <button class="btn-text lk-alt" data-link-phone="${esc(n)}">Use a different number</button>`
+    } else if (L.phase === 'qr') {
       const expired = L.expiresAt && Date.now() > L.expiresAt
       body = `<div class="lk-grid">
         <div class="lk-qr ${expired ? 'expired' : ''}">${qrSVG(L.qr, { size: 184 })}${expired ? `<button class="btn-dark lk-re" data-link="${esc(n)}">Get a new code</button>` : ''}</div>
         <ol class="lk-steps"><li>Open ${esc(nm)} on your phone</li><li>Tap <b>Settings</b>, then <b>Linked devices</b></li><li>Tap <b>Link a device</b> and point your phone at this code</li></ol>
       </div>
-      <p class="lk-status"><span class="ell"><i></i><i></i><i></i></span>Waiting for your phone</p>`
+      <p class="lk-status"><span class="ell"><i></i><i></i><i></i></span>Waiting for your phone</p>
+      ${n === 'whatsapp' ? `<button class="btn-text lk-alt" data-link-phone="${esc(n)}">Only have your phone? Use your number instead</button>` : ''}`
     } else if (L.phase === 'linked') {
       body = `<div class="lk-done"><span class="lk-ok net-bg-${esc(n)}">${I.check}</span><p><b>${esc(nm)} is connected</b>${L.account ? `<small>${esc(L.account)}</small>` : ''}</p><p class="dim">Your ${esc(nm)} chats will appear in the list, labelled ${esc(nm)}.</p><button class="btn-dark" data-close-link="1">Done</button></div>`
     } else if (L.phase === 'error') {
@@ -435,34 +460,51 @@ export function mount(root, yap) {
     el.innerHTML = `<div class="lk" role="dialog" aria-label="Connect ${esc(nm)}">
       <div class="lk-head"><span class="mn-ic net-bg-${esc(n)}">${netGlyph(n, 15)}</span><b>Connect ${esc(nm)}</b><button class="ib" data-close-link="1" title="Close">${I.close}</button></div>
       ${body}
-      ${n === 'whatsapp' && (L.phase === 'qr' || L.phase === 'loading') ? `<p class="lk-warn">${I.warn}<span>yapping links as an unofficial WhatsApp client. WhatsApp’s terms don’t allow that, and accounts can be banned.</span></p>` : ''}
+      ${n === 'whatsapp' && ['qr', 'loading', 'phone', 'code'].includes(L.phase) ? `<p class="lk-warn">${I.warn}<span>yapping joins your WhatsApp as a linked device, like WhatsApp Web. WhatsApp hasn’t approved it, and its terms don’t allow unofficial apps: some accounts using tools like this have been restricted or banned. yapping brings in your chats and sends only when you do. You can remove it any time in WhatsApp › Linked devices.</span></p>` : ''}
     </div>`
   }
   let linkPoll
-  async function startLink(network) {
+  // On a phone you can't scan your own screen: WhatsApp starts with the number.
+  const prefersPhone = () => matchMedia('(pointer: coarse)').matches || innerWidth < 500
+  function askPhone(network, draft = '', error = '') {
     ui.menu = false
-    ui.link = { network, phase: 'loading' }
+    clearInterval(linkPoll)
+    ui.link = { network, phase: 'phone', draft, error }
+    renderMenu(); renderLink()
+    setTimeout(() => $('.lk-in')?.focus(), 50)
+  }
+  async function startLink(network, opts = {}) {
+    if (network === 'whatsapp' && !opts.phone && !opts.qr && prefersPhone() && bridgeStatus(network).st !== 'linked') return askPhone(network)
+    ui.menu = false
+    ui.link = { network, phase: 'loading', phone: opts.phone }
     renderMenu(); renderLink()
     clearInterval(linkPoll)
     try {
-      const r = await yap.call('bridge', { op: 'link', network })
+      const r = await yap.call('bridge', { op: 'link', network, ...(opts.phone ? { phone: opts.phone } : {}) })
       if (!ui.link) return
       if (r?.status === 'linked') ui.link = { network, phase: 'linked', account: r.account }
+      else if (opts.phone && r?.pairCode) ui.link = { network, phase: 'code', pairCode: r.pairCode, phone: r.phone || opts.phone, expiresAt: r.expiresAt }
       else if (!r?.qr) throw Object.assign(new Error(r?.message || 'not set up'), { code: r?.code || 'not_set_up' })
       else ui.link = { network, phase: 'qr', qr: r.qr, expiresAt: r.expiresAt }
     } catch (e) {
-      if (ui.link) ui.link = { network, phase: 'error', error: e.message, code: e.code }
+      if (ui.link && opts.phone && e.code === 'bad_phone') return askPhone(network, opts.phone, e.message)
+      if (ui.link) ui.link = { network, phase: 'error', error: e.message, code: e.code, phone: opts.phone }
     }
     renderLink()
-    if (ui.link?.phase === 'qr') {
+    const waiting = (p) => p === 'qr' || p === 'code'
+    if (waiting(ui.link?.phase)) {
+      let ticks = 0
       linkPoll = setInterval(async () => {
-        if (ui.link?.phase !== 'qr') return clearInterval(linkPoll)
+        if (!waiting(ui.link?.phase)) return clearInterval(linkPoll)
+        // The code screen counts down every second; ask for status every 2.
+        if (ui.link.phase === 'code') renderLink()
+        if (++ticks % 2) return
         try {
           const s = await yap.call('bridge', { op: 'status', network })
           if (s?.status === 'linked') linkDone(network, s.account)
         } catch {}
         if (ui.link?.phase === 'qr' && ui.link.expiresAt && Date.now() > ui.link.expiresAt) renderLink()
-      }, 2000)
+      }, 1000)
     }
   }
   function linkDone(network, account) {
@@ -692,7 +734,7 @@ export function mount(root, yap) {
   renderAll(true)
   ui.firstPaint = false
   if (!S.chats.length) refreshContacts()
-  if (params.get('link')) startLink(params.get('link'))
+  if (params.get('link')) startLink(params.get('link'), { phone: params.get('phone') || undefined, qr: params.get('qr') === '1' })
   setInterval(() => {
     const settling = Object.values(S.assists).some((a) => settledAt[a.id] > 1 && Date.now() - settledAt[a.id] < 7500)
     if ((Object.keys(S.typing || {}).length || settling) && layout() !== 'compact') renderMsgs()
@@ -729,6 +771,14 @@ export function mount(root, yap) {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit() }
   })
   $('.l-search').addEventListener('input', (e) => { ui.query = e.target.value; renderList() })
+  // The phone-number form on the Connect WhatsApp card.
+  root.addEventListener('submit', (e) => {
+    const f = e.target.closest?.('.lk-pf')
+    if (!f) return
+    e.preventDefault()
+    const phone = f.querySelector('.lk-in').value.trim()
+    if (phone) startLink(f.dataset.network || 'whatsapp', { phone })
+  })
   $('.l-search').addEventListener('keydown', (e) => { if (e.key === 'Escape') { ui.searching = false; ui.query = ''; e.target.value = ''; renderList() } })
 
   root.addEventListener('click', (e) => {
@@ -777,12 +827,14 @@ export function mount(root, yap) {
     if (d.menu) { ui.menu = !ui.menu; if (ui.menu) refreshContacts(); return renderMenu() }
     if (d.search) { ui.searching = !ui.searching; if (ui.searching) refreshContacts(); renderList(); if (ui.searching) $('.l-search').focus(); else { ui.query = ''; $('.l-search').value = ''; renderList() } return }
     if (d.link) return startLink(d.link)
+    if (d.linkQr) return startLink(d.linkQr, { qr: true })
+    if (d.linkPhone) return d.number ? startLink(d.linkPhone, { phone: d.number }) : askPhone(d.linkPhone, ui.link?.phone || '')
     if (d.closeLink) { clearInterval(linkPoll); ui.link = null; return renderLink() }
     if (d.url) { e.preventDefault(); return yap.openLink ? yap.openLink(d.url) : window.open(d.url, '_blank', 'noopener') }
   })
   root.querySelector('.scrim').addEventListener('click', () => {
     ui.observe = null; ui.observeFollow = false
-    if (ui.link && ui.link.phase !== 'qr') { clearInterval(linkPoll); ui.link = null }
+    if (ui.link && !['qr', 'code', 'phone'].includes(ui.link.phase)) { clearInterval(linkPoll); ui.link = null }
     renderSheet(); renderLink()
   })
   document.addEventListener('keydown', (e) => {

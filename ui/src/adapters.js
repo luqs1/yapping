@@ -172,8 +172,10 @@ export async function connectDemo({ onWaiting } = {}) {
         if (p.op === 'unlink') { bridgeEv(net, { status: 'unlinked', account: undefined }); return { ok: true } }
         if (p.op === 'link') {
           if (net !== 'whatsapp' || params.get('bridge') === 'none') unwrap({ error: { code: 'not_set_up', message: `${net === 'slack' ? 'Slack' : 'WhatsApp'} linking isn't set up on this Mac yet.` } })
+          if (p.phone && String(p.phone).replace(/\D/g, '').startsWith('0') && !String(p.phone).trim().startsWith('00')) unwrap({ error: { code: 'bad_phone', message: 'Start with your country code, like +44.' } })
           bridgeEv(net, { status: 'linking' })
           if (params.get('bridge') !== 'wait') setTimeout(() => bridgeEv(net, { status: 'linked', account: '+44 7700 900456' }), 20000)
+          if (p.phone) return { status: 'linking', pairCode: 'K7QM-2PXD', phone: '+' + String(p.phone).replace(/^\s*00/, '').replace(/\D/g, ''), expiresAt: Date.now() + 160000 }
           return { qr: `2@demo${Math.random().toString(36).slice(2)}Yh3uVQ1+kq9pCw==,dXJvYmF0YQ8xUW1F0TzXk5w4cAg=,Rk3k1x0B2s9aWZp0Hk2Yj4lM5n8=,v1`, expiresAt: Date.now() + 60000 }
         }
         return bridges

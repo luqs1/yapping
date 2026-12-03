@@ -312,6 +312,22 @@ body:has(#yap[data-layout="compact"]), html:has(#yap[data-layout="compact"]) { h
 .lk-ok svg { width: 18px; height: 18px; }
 .lk-a { display: flex; justify-content: center; gap: 4px; margin-top: 10px; }
 @media (max-width: 400px) { .lk-grid { flex-direction: column; align-items: center; } }
+/* link with phone number */
+.lk-pf { display: flex; flex-direction: column; gap: 6px; }
+.lk-lbl { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.lk-in { font: 500 18px/1.2 var(--body, inherit); letter-spacing: .02em; padding: 11px 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--bg2); color: var(--ink); outline: none; }
+.lk-in:focus { border-color: #25D366; box-shadow: 0 0 0 3px rgba(37, 211, 102, .18); }
+.lk-help { margin: 0; font-size: 12px; line-height: 1.4; color: var(--mute); }
+.lk-err { color: #C53030; }
+.lk-go { margin-top: 6px; align-self: stretch; padding: 11px; font-size: 14px; }
+.lk-alt { display: block; margin: 10px auto 0; font-size: 12.5px; }
+.lk-code { text-align: center; padding: 4px 0 12px; }
+.lk-for { margin: 0 0 6px; font-size: 12px; color: var(--mute); }
+.lk-big { font: 700 34px/1.1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .12em; color: var(--ink); padding: 14px 8px; border-radius: 14px; background: var(--bg2); border: 1px solid var(--line); margin-bottom: 12px; user-select: all; -webkit-user-select: all; }
+.lk-code.expired .lk-big { opacity: .25; text-decoration: line-through; }
+.lk-left { margin: 8px 0 0; font-size: 11.5px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.lk-steps-code { padding-left: 20px; }
+@media (max-width: 400px) { .lk-big { font-size: 30px; } }
 
 /* ───────── compact (inline card) ───────── */
 .compact { display: none; padding: 4px 6px 8px; }
