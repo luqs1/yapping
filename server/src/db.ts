@@ -3,7 +3,8 @@
 // What lives here is identity and plumbing, never message content:
 //   users, sessions, magic links, passkeys        who you are
 //   devices, device_codes                         your Macs and their public keys
-//   contacts, invites                             who you talk to, and your private notes on them
+//   contacts, invites                             who you talk to, your tier for them, your private notes
+//   groups, group_members                         who is in which group (never what they say)
 //   mailbox                                       sealed envelopes waiting for an offline device
 //   oauth_*                                       chat hosts (Claude, ChatGPT, Codex) acting as you
 //
@@ -102,6 +103,23 @@ CREATE TABLE IF NOT EXISTS contacts (
   PRIMARY KEY (owner_id, contact_id)
 );
 
+-- Groups: one link onboards a whole group (groups.ts). Membership only;
+-- the group's messages are sealed between members' nodes like any chat.
+CREATE TABLE IF NOT EXISTS groups (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code TEXT UNIQUE NOT NULL,         -- the join link, /g/:code
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS group_members (
+  group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  joined_at INTEGER NOT NULL,
+  PRIMARY KEY (group_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS group_members_user ON group_members(user_id);
+
 CREATE TABLE IF NOT EXISTS invites (
   code TEXT PRIMARY KEY,
   inviter_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -180,6 +198,12 @@ export function openDb(dataDir: string): DB {
   // Hosted devices (a node this server runs for someone with no Mac) came later.
   if (!db.query<{ name: string }, []>('PRAGMA table_info(devices)').all().some((c) => c.name === 'hosted'))
     db.exec('ALTER TABLE devices ADD COLUMN hosted INTEGER NOT NULL DEFAULT 0')
+  // Relationship tiers (node/src/policy.ts) came later. tier_auto: set from how
+  // you met (may be raised by a closer way of meeting), 0 once you chose it.
+  if (!db.query<{ name: string }, []>('PRAGMA table_info(contacts)').all().some((c) => c.name === 'tier')) {
+    db.exec('ALTER TABLE contacts ADD COLUMN tier TEXT')
+    db.exec('ALTER TABLE contacts ADD COLUMN tier_auto INTEGER NOT NULL DEFAULT 1')
+  }
   return db
 }
 

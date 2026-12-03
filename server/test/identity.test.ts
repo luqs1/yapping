@@ -145,7 +145,7 @@ describe('directory', () => {
     const cb = await (await fetch(`${base}/api/contacts`, { headers: { cookie: b.cookie } })).json() as any[]
     expect(ca.map((c) => c.user.id)).toEqual([b.user.id])
     expect(cb.map((c) => c.user.id)).toEqual([a.user.id])
-    expect(ca[0].relationship).toEqual({ relation: null, tags: [], notes: null })
+    expect(ca[0].relationship).toEqual({ tier: 'team', relation: null, tags: [], notes: null })
 
     // Now Finn sees Maya's Mac and its keys.
     const devs = await (await fetch(`${base}/api/users/${b.user.id}/devices`, { headers: { cookie: a.cookie } })).json() as any[]
@@ -158,7 +158,7 @@ describe('directory', () => {
       method: 'PUT', headers: { cookie: a.cookie, origin: base, 'content-type': 'application/json' },
       body: JSON.stringify({ relation: 'cohort-mate', tags: ['ef'], notes: 'demo Thursday' }),
     })
-    expect(await put.json()).toEqual({ relation: 'cohort-mate', tags: ['ef'], notes: 'demo Thursday' })
+    expect(await put.json()).toEqual({ tier: 'team', relation: 'cohort-mate', tags: ['ef'], notes: 'demo Thursday' })
     const cb2 = await (await fetch(`${base}/api/contacts`, { headers: { cookie: b.cookie } })).json() as any[]
     expect(cb2[0].relationship.relation).toBeNull()
   })
