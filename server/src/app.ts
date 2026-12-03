@@ -2,6 +2,8 @@
 // tests start it on a random port.
 
 import { privacyPage } from './privacy'
+import { termsPage } from './terms'
+import { addPage } from './add'
 import { sessionUser } from './users'
 import { homePage } from './home'
 import { existsSync, statSync } from 'node:fs'
@@ -103,6 +105,11 @@ export function startServer(env: Record<string, string | undefined> = process.en
       '/install.sh': () => file(join(cfg.publicDir, 'install.sh'), 'text/x-shellscript; charset=utf-8'),
       '/static/*': (req) => staticFile(cfg, new URL(req.url).pathname.slice('/static/'.length)),
       '/privacy': () => privacyPage(),
+      '/terms': () => termsPage(),
+      '/add': (req) => addPage(cfg.origin, req, cfg.listings),
+      '/.well-known/openai-apps-challenge': () => cfg.openaiChallenge
+        ? new Response(cfg.openaiChallenge, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } })
+        : new Response('Not found', { status: 404 }),
       '/dl/*': (req) => download(cfg, new URL(req.url).pathname.slice('/dl/'.length)),
     },
     fetch: () => message('Not found', 'There\'s nothing here.', 404),
