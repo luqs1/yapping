@@ -24,7 +24,7 @@ export const BRIDGES = {
   yap: { name: 'yapping' },
   whatsapp: { name: 'WhatsApp', note: "Their agent can't join you on WhatsApp." },
   imessage: { name: 'iMessage', note: "Their agent can't join you on iMessage." },
-  slack: { name: 'Slack', note: "Workspace admins can read Slack DMs, and Theo's agent can't join." },
+  slack: { name: 'Slack', note: "Workspace admins can read Slack DMs, and their agent can't join." },
   telegram: { name: 'Telegram', note: "Telegram chats aren't end-to-end encrypted by default." },
 }
 
@@ -470,6 +470,10 @@ export function applyEvent(state, ev) {
       break
     case 'presence':
       if (state.users[ev.user]) Object.assign(state.users[ev.user], { status: ev.status, harness: ev.harness, clients: ev.clients })
+      break
+    case 'connection':
+      // The node lost or regained the server: surfaces say "offline" meanwhile.
+      state.node = { ...(state.node || {}), connected: !!ev.connected }
       break
     case 'chat_update': {
       const i = state.chats.findIndex((c) => c.id === ev.chatId)

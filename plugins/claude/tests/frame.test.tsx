@@ -35,7 +35,9 @@ test('the pane names itself, says what it is for, and closes for good', async ($
   setup(on, SNAP, opened, closed)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   // Unread chats: it opens itself once, titled yapping, closable with Escape.
-  expect(opened.at(-1)).toMatchObject({ id: 'yapping', title: 'yapping', closeOnEscape: true })
+  // Escape hands the keys back to Claude; the ✕ and × close it.
+  expect(opened.at(-1)).toMatchObject({ id: 'yapping', title: 'yapping' })
+  expect(opened.at(-1).closeOnEscape).toBeUndefined()
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: /^yapping$/ })).toBeDefined()
@@ -77,4 +79,27 @@ test("Claude's own tools can't reach the node's store or its local API", async (
   expect(await denied({ tool: 'Edit', file_path: '/Users/test/repos/yapping/server/src/pages.ts', old_string: 'a', new_string: 'href="http://127.0.0.1:7790/"' })).toBeUndefined()
   expect(await denied({ tool: 'Grep', pattern: '127.0.0.1:7790', path: '/Users/test/repos/yapping' })).toBeUndefined()
   expect(await denied({ tool: 'Read', file_path: '/Users/test/repos/yapping/README.md' })).toBeUndefined()
+})
+
+test('/yap <name> opens that chat with the keys in its message box, never in the prompt', async ($, on) => {
+  const opened: any[] = []
+  setup(on, SNAP, opened, [])
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const shown = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await $.command.run({ command: 'yap', args: 'Finn' } as any)
+  await shown.advance(300)
+  // Once the prompt has cleared, the pane asks for the keys again, and Finn's
+  // message box holds the focus ring from the start (focus/scroll themselves
+  // need a real surface holding the keys: checked in the human-style run).
+  expect(opened.at(-1)).toMatchObject({ id: 'yapping', focus: true })
+  const box = await shown.find({ type: 'Input', key: 'compose-dm-finn' })
+  expect(box).toBeDefined()
+  expect((box as any)?.props?.autoFocus ?? (box as any)?.autoFocus).toBe(true)
+  await shown.unmount()
+  // And a plain /yap goes back to the list, as its answer says.
+  await $.command.run({ command: 'yap', args: '' } as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Button', key: 'chat-dm-finn' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'back' })).toBeUndefined()
+  await ui.unmount()
 })

@@ -168,8 +168,18 @@ describe('the UI shapes (shared/sim.js)', () => {
     // Alice is told that Bob's AI can now read along.
     const bobId = (await bob.rpc('state')).me
     await until(async () => (await alice.rpc('state')).chats.find((c: any) => c.id === chatId)?.sees?.[bobId], "bob's sees to reach alice")
+    // ...and both say so in the chat itself, each in its own words.
+    const lines = async (who: any) => ((await who.rpc('state')).messages[chatId] ?? []).filter((m: any) => m.kind === 'system').map((m: any) => m.text)
+    expect(await lines(alice)).toContainEqual(expect.stringMatching(/'s agents can now see this chat$/))
+    expect(await lines(bob)).toContain('Your agents can now see this chat')
     await bob.rpc('read', { chat: chatId })
-    await bob.rpc('propose', { chat: chatId, label: 'Send Alice the map?', action: 'Send', payload: { kind: 'link', title: 'Barbican map', url: 'https://example.com/map' } })
+    const prop = await bob.rpc('propose', { chat: chatId, label: 'Send Alice the map?', action: 'Send', payload: { kind: 'link', title: 'Barbican map', url: 'https://example.com/map' } })
+    // Switching agents on wrote a notice just now; the proposal still hangs on
+    // the newest thing a person said, never on that notice.
+    const bs = await bob.rpc('state')
+    const anchor = (bs.messages[chatId] ?? []).find((m: any) => m.id === bs.assists[prop.id]?.msgId)
+    expect(anchor?.kind).not.toBe('system')
+    expect(anchor?.text).toBe('one more thing')
     await Bun.sleep(150) // the reading glance settles
 
     const { events, seq } = await bob.rpc('sync', { since: s0.seq })
@@ -208,10 +218,13 @@ describe('agents and sees', () => {
     expect(JSON.stringify(inbox)).not.toContain('one more thing')
 
     await alice.rpc('set_sees', { chat: 'Bob', on: true }) // names work too
-    const r = await alice.rpc('read', { chat: 'Bob', limit: 3 })
-    expect(r.messages.map((m: any) => m.text)).toEqual(['are you there?', 'yes!', 'one more thing'])
-    expect(r.messages.map((m: any) => m.from)).toEqual(['Alice (you)', 'Bob', 'Alice (you)'])
-    const newest = lastMsg(await alice.rpc('state'), chatId)
+    const r = await alice.rpc('read', { chat: 'Bob', limit: 6 })
+    expect(r.messages.filter((m: any) => !m.system).map((m: any) => m.text).slice(-3)).toEqual(['are you there?', 'yes!', 'one more thing'])
+    expect(r.messages.filter((m: any) => !m.system).map((m: any) => m.from).slice(-3)).toEqual(['Alice (you)', 'Bob', 'Alice (you)'])
+    // The switch notices are yapping's own lines, never put in a person's mouth.
+    expect(r.messages.filter((m: any) => m.system).every((m: any) => m.from === 'yapping')).toBe(true)
+    // The newest thing a person said (the switch notices don't count).
+    const newest = [...((await alice.rpc('state')).messages[chatId] ?? [])].reverse().find((m: any) => m.kind !== 'system')
     const reading: any = Object.values((await alice.rpc('state')).assists).find((x: any) => x.msgId === newest.id)
     expect(reading).toMatchObject({ state: 'reading', owner: ALICE.id, agents: [{ owner: ALICE.id, harness: 'claude' }] })
     await until(async () => (await alice.rpc('state')).assists[reading.id].state === 'done', 'glance settles')

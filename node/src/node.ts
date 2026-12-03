@@ -278,6 +278,35 @@ export async function startNode(opts: NodeOpts) {
 
   // ── Messages ──────────────────────────────────────────────────────────
   // A wire 'message' event as a sim.js message.
+  // A quiet line in the chat when someone's agents start or stop reading it,
+  // so nobody's AI reads along unannounced. Local to each node (each says it
+  // in its own words), never sent over the wire, never counted as unread.
+  function noteSees(chat: Json, who: string, on: boolean, ts: number) {
+    const mine = who === me()
+    const name = mine ? 'Your' : `${store.user(who)?.name || 'Their'}'s`
+    // Flicking the switch back and forth updates the one notice, not a stack.
+    const last = store.messages(chat.id, 1)[0]
+    if (last && last.kind === 'system' && last.from === who && String(last.id).startsWith('sys_') && Date.now() - last.ts < 60_000) {
+      last.text = `${name} agents ${on ? 'can now see this chat' : 'can no longer see this chat'}`
+      store.putMessage(last)
+      emit({ type: 'message_update', chatId: chat.id, message: last })
+      return
+    }
+    const msg = {
+      id: `sys_${randomUUID()}`,
+      chatId: chat.id,
+      from: who,
+      kind: 'system',
+      text: `${name} agents ${on ? 'can now see this chat' : 'can no longer see this chat'}`,
+      ts: Math.max(ts || Date.now(), (store.messages(chat.id, 1)[0]?.ts ?? 0) + 1),
+      via: chat.transport,
+      reactions: {},
+    }
+    store.putMessage(msg)
+    saveChat(chat, msg.ts, false)
+    emit({ type: 'message', chatId: chat.id, message: msg })
+  }
+
   const toMessage = (ev: WireEvent, chat: Json): Json => ({
     id: ev.id,
     chatId: chat.id,
@@ -348,6 +377,7 @@ export async function startNode(opts: NodeOpts) {
         if (!!chat.sees?.[ev.from] === !!ev.on) return true
         chat.sees = { ...chat.sees, [ev.from]: !!ev.on }
         saveChat(chat)
+        noteSees(chat, ev.from, !!ev.on, ev.ts)
         return true
       }
       case 'typing': {
@@ -470,11 +500,18 @@ export async function startNode(opts: NodeOpts) {
         await refreshMyDevices().catch((e) => log('me:', e.message))
         await refreshContacts().catch((e) => log('contacts:', e.message))
         if (me()) setPresence(me()!, 'online')
+        emit({ type: 'connection', connected: true })
         await flush()
       })
     },
     onFrame,
-    onClose: () => { if (me()) setPresence(me()!, 'away') },
+    // Cut off from the server: say so, and stop claiming anyone is online (the
+    // server sends everyone's presence again when we reconnect).
+    onClose: () => {
+      if (me()) setPresence(me()!, 'away')
+      for (const u of store.users()) if (u.id !== me() && u.status === 'online') setPresence(u.id, 'away')
+      emit({ type: 'connection', connected: false })
+    },
   })
 
   // ── Assists (the agent's visible life) ────────────────────────────────
@@ -718,7 +755,8 @@ export async function startNode(opts: NodeOpts) {
       const myId = needMe()
       const chats = store.chats().map((c) => {
         const sees = !!c.sees?.[myId]
-        const last = store.messages(c.id, 1)[0]
+        // The newest thing a person said: yapping's own notices aren't news.
+        const last = [...store.messages(c.id, 20)].reverse().find((m: Json) => m.kind !== 'system')
         const pending = store.assists().filter((a) => a.chatId === c.id && a.state === 'ready').map((a) => ({ id: a.id, label: a.proposal?.label, action: a.proposal?.action }))
         return {
           chat: c.id,
@@ -744,7 +782,9 @@ export async function startNode(opts: NodeOpts) {
       if (!chat.sees?.[myId]) throw new RpcError('sees_off', `You can't see "${chat.title}". Its owner can switch it on in the yapping sidebar.`)
       const limit = Math.max(1, Math.min(Number(p.limit) || 30, 200))
       const msgs = store.messages(chat.id, limit)
-      const newest = msgs[msgs.length - 1]
+      // What an agent glances at is the newest thing a person said, never one
+      // of yapping's own notices (a card hung on a notice would be lost).
+      const newest = [...msgs].reverse().find((m) => m.kind !== 'system')
       if (newest) {
         const busy = store.assistsFor(newest.id).some((a) => ACTIVE.includes(a.state))
         if (!busy) {
@@ -760,7 +800,8 @@ export async function startNode(opts: NodeOpts) {
         chat: { id: chat.id, title: chat.title, kind: chat.kind, transport: chat.transport, members: chat.members.map(name) },
         messages: msgs.map((m) => ({
           id: m.id,
-          from: m.from === myId ? `${name(m.from)} (you)` : name(m.from),
+          // A notice from yapping itself, not something a person said.
+          ...(m.kind === 'system' ? { from: 'yapping', system: true } : { from: m.from === myId ? `${name(m.from)} (you)` : name(m.from) }),
           text: m.text,
           ts: m.ts,
           time: new Date(m.ts).toISOString(),
@@ -799,10 +840,10 @@ export async function startNode(opts: NodeOpts) {
       if (!PAYLOAD_KINDS.includes(payload.kind)) throw new RpcError('bad_request', `payload.kind must be one of ${PAYLOAD_KINDS.join(', ')}.`)
       if (payload.kind === 'text' ? !String(payload.text || '').trim() : !payload.title) throw new RpcError('bad_request', payload.kind === 'text' ? 'payload.text is required.' : 'payload.title is required.')
       if (!p.label) throw new RpcError('bad_request', 'label is required: one line the owner reads, like "Send Finn the demo link?"')
-      const msgId = p.msgId ? String(p.msgId) : store.messages(chat.id, 1)[0]?.id
+      const msgId = p.msgId ? String(p.msgId) : [...store.messages(chat.id, 50)].reverse().find((m: Json) => m.kind !== 'system')?.id
       if (p.msgId && store.message(msgId!)?.chatId !== chat.id) throw new RpcError('bad_request', 'msgId is not in that chat.')
       const proposal = { label: String(p.label), ...(p.detail ? { detail: String(p.detail) } : {}), action: String(p.action || 'Send'), payload }
-      const a = putAssist({ id: `a_${randomUUID()}`, chatId: chat.id, msgId: msgId ?? null, owner: myId, agents: [{ owner: myId, harness: harnessOf(p) }], state: 'ready', line: proposal.label, proposal, log: [], startedAt: Date.now() })
+      const a = putAssist({ id: `a_${randomUUID()}`, chatId: chat.id, msgId: msgId ?? null, owner: myId, agents: [{ owner: myId, harness: harnessOf(p) }], state: 'ready', line: proposal.label, proposal, log: [{ who: 'mine', text: `suggested: ${proposal.label}`, at: Date.now() }], startedAt: Date.now() })
       return { id: a.id, state: a.state }
     },
 
@@ -843,8 +884,10 @@ export async function startNode(opts: NodeOpts) {
     set_sees(p) {
       const myId = needMe()
       const chat = resolveChat(p.chat)
+      const was = !!chat.sees?.[myId]
       chat.sees = { ...chat.sees, [myId]: !!p.on }
       saveChat(chat)
+      if (was !== !!p.on) noteSees(chat, myId, !!p.on, Date.now())
       if (chat.transport === 'yap') enqueue({ v: 0, kind: 'sees', chat: chatRef(chat), id: randomUUID(), from: myId, ts: Date.now(), on: !!p.on })
       return { ok: true, sees: !!p.on }
     },

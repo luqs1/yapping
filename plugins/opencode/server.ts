@@ -17,7 +17,9 @@ import {
   LOCAL,
   messageText,
   name,
+  payloadLine,
   pending,
+  sentWith,
   presence,
   relayClient,
   resolveChat,
@@ -54,7 +56,7 @@ function header(state: State, chat: Chat) {
 
 function line(state: State, m: Msg) {
   if (m.kind === "system") return `${time(m.ts)} — ${m.text}`
-  const sent = m.assistedBy ? ` (sent with ${m.from === state.me ? LOCAL : m.assistedBy})` : ""
+  const sent = m.assistedBy ? ` (${sentWith(m)})` : ""
   return `${time(m.ts)} ${name(state, m.from)}: ${messageText(state, m)}${sent}`
 }
 
@@ -62,11 +64,11 @@ function render(state: State, chat: Chat, limit: number) {
   const out: string[] = []
   for (const m of (state.messages[chat.id] || []).slice(-limit)) {
     out.push(line(state, m))
+    for (const r of pending(state, chat.id).filter((x) => x.msgId === m.id))
+      out.push(`      ↳ waiting for the user's OK: ${r.proposal?.label}${r.proposal?.payload ? ` — would send ${payloadLine(r.proposal.payload)}` : ""} [assist ${r.id}]`)
     const a = assistFor(state, m.id)
-    if (!a) continue
-    if (a.state === "ready" && a.proposal)
-      out.push(`      ↳ waiting for the user's OK: ${a.proposal.label} (${a.proposal.detail ?? ""}) [assist ${a.id}]`)
-    else if (["reading", "waiting", "talking", "working"].includes(a.state)) out.push(`      ↳ ${LOCAL} is on it: ${a.line}`)
+    if (!a || a.state === "ready") continue
+    if (["reading", "waiting", "talking", "working"].includes(a.state)) out.push(`      ↳ ${LOCAL} is on it: ${a.line}`)
   }
   return out
 }
@@ -184,7 +186,7 @@ export default {
           for (const a of ready) {
             const chat = state.chats.find((c) => c.id === a.chatId)!
             const msg = (state.messages[a.chatId] || []).find((m) => m.id === a.msgId)
-            out.push(`• ${chatTitle(state, chat)}: ${a.proposal?.label} — ${a.proposal?.detail ?? ""} [${a.proposal?.action}]`)
+            out.push(`• ${chatTitle(state, chat)}: ${a.proposal?.label}${a.proposal?.detail ? ` — ${a.proposal.detail}` : ""} [${a.proposal?.action}]${a.proposal?.payload ? ` would send ${payloadLine(a.proposal.payload)}` : ""}`)
             if (msg) out.push(`    re: ${name(state, msg.from)} at ${time(msg.ts)}: "${messageText(state, msg)}"`)
             const talk = a.log.slice(-2).map((l) => `${agentLabel(state, a, l.who)}: ${l.text}`)
             if (talk.length) out.push(`    ${talk.join(" | ")}`)

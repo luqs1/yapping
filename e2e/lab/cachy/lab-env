@@ -1,0 +1,36 @@
+#!/bin/bash
+# lab-env <who> [--no-display] <cmd...>
+#
+# Run a command as one yaplab person, in a clean environment built from
+# scratch (env -i): their ~/yaplab/etc/<who>.env (HOME, XDG_*, YAP_*, …) plus,
+# unless --no-display, their nested desktop's session.env (WAYLAND_DISPLAY,
+# DISPLAY :21/:22, XAUTHORITY, session bus). Nothing from the real Plasma
+# session (DISPLAY=:0, wayland-1, the real session bus, SESSION_MANAGER,
+# SSH_AUTH_SOCK, …) can leak through.
+set -euo pipefail
+LAB=${YAPLAB:-/home/$(id -un)/yaplab}
+who=${1:?who? alice or bob}; shift
+case "$who" in a|yapa|Alice) who=alice ;; b|yapb|Bob) who=bob ;; esac
+[ -f "$LAB/etc/$who.env" ] || { echo "no such lab person: $who" >&2; exit 2; }
+display=1
+[ "${1:-}" = --no-display ] && { display=0; shift; }
+
+vars=(USER="$(id -un)" LOGNAME="$(id -un)" SHELL=/bin/bash LANG=${LANG:-en_GB.UTF-8} TERM=${TERM:-xterm-256color}
+      XDG_CURRENT_DESKTOP=KDE KDE_SESSION_VERSION=6 XDG_CONFIG_DIRS=/etc/xdg COLORTERM=truecolor)
+while IFS= read -r line; do
+  [[ "$line" =~ ^[A-Z_][A-Z0-9_]*= ]] || continue
+  k=${line%%=*} v=${line#*=}; v=${v#\"}; v=${v%\"}
+  vars+=("$k=$v")
+done <"$LAB/etc/$who.env"
+if [ "$display" = 1 ]; then
+  rd=$(sed -n 's/^XDG_RUNTIME_DIR=//p' "$LAB/etc/$who.env")
+  [ -f "$rd/session.env" ] || { echo "$who's desktop isn't up (no $rd/session.env); systemctl --user start yaplab-desk@$who" >&2; exit 1; }
+  want=$(sed -n 's/^LAB_DISPLAY=//p' "$LAB/etc/$who.env")
+  grep -qx "DISPLAY=$want" "$rd/session.env" && grep -qx "WAYLAND_DISPLAY=wayland-yaplab" "$rd/session.env" \
+    || { echo "refusing: $rd/session.env doesn't point at $who's lab desktop ($want, wayland-yaplab)" >&2; exit 1; }
+  while IFS= read -r line; do
+    [[ "$line" =~ ^[A-Z_]+= ]] && vars+=("$line")
+  done <"$rd/session.env"
+  vars+=(XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland)
+fi
+exec env -i "${vars[@]}" "$@"

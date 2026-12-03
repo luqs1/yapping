@@ -1,0 +1,211 @@
+#!/usr/bin/env bash
+# lab: drive the two yaplab desktops on kismet-cachyos (installed at ~/yaplab/bin/lab).
+# Each desktop is a nested headless KWin (1440x900) — never your real Plasma screen.
+#
+#   lab shot <who> [out.png]        screenshot (default ~/yaplab/shots/<who>-<time>.png); prints the path
+#   lab click <who> X Y             left click        (also: dclick, rclick, move = hover)
+#   lab type <who> "text"           type into the focused window
+#   lab key <who> <combo>...        xdotool keysyms: Return, ctrl+l, ctrl+q, Escape, Tab…
+#   lab scroll <who> X Y up|down N  wheel N notches at X,Y
+#   lab windows <who>               the desktop's windows (class, title, geometry, active)
+#   lab focus <who> <text>          activate the first window whose class/title contains text
+#   lab open <who> <cmd...>         launch an app on that desktop, as that person (transient unit)
+#   lab tmux <who> capture [N]      exact text of the terminal's current tmux window (N lines of scrollback)
+#   lab tmux <who> send <keys...>   tmux send-keys (e.g. lab tmux alice send "/yap" Enter)
+#   lab tmux <who> select <win>     switch the terminal to opencode | pi | claude | sh
+#   lab tmux <who> windows          list the tmux windows
+#   lab attach <who> [win]          attach your terminal to their tmux (ssh -t; detach: ctrl+b d)
+#   lab rpc <who> <method> [json]   call that person's node local API
+#   lab env <who>                   print their env (source it to act as them)
+#   lab status                      units, ports, displays, node health
+#   lab restart [server|nodes|harness|apps|desks|all]
+#   lab chrome [args]               (internal) Chrome with the lab's flags; run via lab-env
+#   lab harness-start <who>         (internal) yaplab-tmux@<who>
+#   lab wait-desk <who>             (internal) wait for the desktop's session.env
+#
+# <who>: alice | bob (or a | b | yapa | yapb).
+
+set -euo pipefail
+LAB=${YAPLAB:-/home/$(id -un)/yaplab}
+REPO=$LAB/repo
+PEOPLE=(alice bob)
+RT=/run/user/$(id -u)
+# systemd --user / journalctl need the real runtime dir (load() swaps in the lab one).
+sysu() { XDG_RUNTIME_DIR=$RT systemctl --user "$@"; }
+jour() { XDG_RUNTIME_DIR=$RT journalctl --user "$@"; }
+
+usage() { sed -n '2,29p' "$0"; exit "${1:-0}"; }
+who_of() {
+  case "${1:-}" in
+    alice|a|yapa|Alice) echo alice ;;
+    bob|b|yapb|Bob) echo bob ;;
+    *) echo "who? alice or bob (got '${1:-}')" >&2; exit 2 ;;
+  esac
+}
+load() { WHO=$(who_of "$1"); set -a; . "$LAB/etc/$WHO.env"; set +a; }
+as() { "$LAB/bin/lab-env" "$WHO" "$@"; }                 # with the desktop
+asnd() { "$LAB/bin/lab-env" "$WHO" --no-display "$@"; }  # without
+xdo() { as xdotool "$@"; }
+tm() { asnd tmux -L yaplab "$@"; }
+
+# Run a KWin script in that desktop and print what it print()s (tagged lines).
+kwin_js() {
+  local js=$1 tag="YAPLAB-$$-$RANDOM" f
+  f="$XDG_RUNTIME_DIR/kwin-$tag.js"
+  printf '%s\n' "${js//@TAG@/$tag}" >"$f"
+  local since; since=$(date '+%Y-%m-%d %H:%M:%S')
+  local id; id=$(as gdbus call --session -d org.kde.KWin -o /Scripting -m org.kde.kwin.Scripting.loadScript "$f" "$tag" | tr -dc 0-9)
+  as gdbus call --session -d org.kde.KWin -o "/Scripting/Script$id" -m org.kde.kwin.Script.run >/dev/null
+  as gdbus call --session -d org.kde.KWin -o /Scripting -m org.kde.kwin.Scripting.unloadScript "$tag" >/dev/null || true
+  rm -f "$f"
+  for _ in $(seq 1 20); do
+    out=$(jour -u "yaplab-desk@$WHO" -o cat --since "$since" 2>/dev/null | sed -n "s/^.*$tag //p")
+    [ -n "$out" ] && { echo "$out"; return 0; }
+    sleep 0.1
+  done
+  return 1
+}
+
+cmd=${1:-}; [ -n "$cmd" ] || usage 1; shift
+
+case "$cmd" in
+  -h|--help|help) usage ;;
+
+  wait-desk)
+    load "$1"
+    for _ in $(seq 1 150); do
+      [ -f "$XDG_RUNTIME_DIR/session.env" ] && as xdpyinfo >/dev/null 2>&1 && exit 0
+      sleep 0.2
+    done
+    echo "$WHO's desktop didn't come up" >&2; exit 1 ;;
+
+  shot)
+    load "$1"
+    out=${2:-$LAB/shots/$WHO-$(date +%Y%m%d-%H%M%S).png}
+    mkdir -p "$(dirname "$out")"
+    rm -f "$out"
+    as timeout 20 spectacle --background --nonotify --fullscreen --output "$out" >/dev/null 2>&1 || true
+    [ -s "$out" ] || { echo "screenshot failed" >&2; exit 1; }
+    echo "$out" ;;
+
+  click|dclick|rclick|move)
+    load "$1"; X=$2; Y=$3
+    case "$cmd" in
+      click) xdo mousemove "$X" "$Y" sleep 0.05 click 1 ;;
+      dclick) xdo mousemove "$X" "$Y" sleep 0.05 click --repeat 2 --delay 80 1 ;;
+      rclick) xdo mousemove "$X" "$Y" sleep 0.05 click 3 ;;
+      move) xdo mousemove "$X" "$Y" ;;
+    esac ;;
+
+  type)
+    load "$1"; shift
+    xdo type --delay 15 -- "$*" ;;
+
+  key)
+    load "$1"; shift
+    xdo key --delay 40 -- "$@" ;;
+
+  scroll)
+    load "$1"; X=$2; Y=$3; dir=$4; n=${5:-3}
+    case "$dir" in up) b=4 ;; down) b=5 ;; left) b=6 ;; right) b=7 ;; *) echo "up|down|left|right" >&2; exit 2 ;; esac
+    xdo mousemove "$X" "$Y" sleep 0.05 click --repeat "$n" --delay 30 "$b" ;;
+
+  windows)
+    load "$1"
+    kwin_js 'const ws = workspace.windowList().filter(w => w.normalWindow || w.dialog);
+for (const w of ws) { const g = w.frameGeometry;
+  print("@TAG@ " + (w === workspace.activeWindow ? "*" : " ") + " " + Math.round(g.x) + "," + Math.round(g.y) + " " + Math.round(g.width) + "x" + Math.round(g.height) + "  " + w.resourceClass + "  " + w.caption); }
+print("@TAG@ (" + ws.length + " windows)");' ;;
+
+  focus)
+    load "$1"; q=${2:?text to match}
+    q=${q//\\/\\\\}; q=${q//\"/\\\"}
+    kwin_js "const q = \"$q\".toLowerCase();
+const w = workspace.windowList().find(w => (w.normalWindow || w.dialog) && (w.resourceClass + ' ' + w.caption).toLowerCase().includes(q));
+if (w) { workspace.activeWindow = w; print('@TAG@ focused ' + w.resourceClass + '  ' + w.caption); } else print('@TAG@ no window matches ' + q);" ;;
+
+  open)
+    load "$1"; shift
+    [ $# -gt 0 ] || { echo "lab open <who> <cmd...>" >&2; exit 2; }
+    XDG_RUNTIME_DIR=$RT systemd-run --user --quiet --collect --unit="yaplab-open-$WHO-$(date +%s%N | tail -c 8)" \
+      -p UnsetEnvironment="DISPLAY WAYLAND_DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS SESSION_MANAGER" \
+      -p WorkingDirectory="$HOME" -- "$LAB/bin/lab-env" "$WHO" "$@"
+    echo "opened on $WHO's desktop ($LAB_DISPLAY): $*" ;;
+
+  chrome)
+    # Runs inside lab-env (HOME is the person's lab home).
+    exec /usr/bin/google-chrome-stable --ozone-platform=wayland --user-data-dir="$HOME/.config/yaplab-chrome" \
+      --no-first-run --no-default-browser-check --password-store=basic --test-type --disable-infobars \
+      --disable-features=Translate,MediaRouter,DesktopPWAsAdditionalWindowingControls --disable-background-networking \
+      --disable-sync --disable-gpu --class=yaplab-chrome "$@" ;;
+
+  harness-start)
+    load "$1"
+    if tm has-session -t lab 2>/dev/null; then exit 0; fi
+    w() { # name dir command
+      printf 'cd %q; %s; echo; echo "%s exited. This is a shell as %s; run it again with: %s"; exec bash -l' "$2" "$3" "$1" "$WHO" "$3"
+    }
+    tm new-session -d -s lab -n opencode -x 110 -y 48 "$(w opencode "$REPO/plugins/opencode/demo" opencode)"
+    tm new-window -d -t lab -n pi "$(w pi "$HOME/work" "pi --no-context-files -e $REPO/plugins/pi")"
+    tm new-window -d -t lab -n claude "$(w claude "$HOME/work" "claude --plugin-dir $REPO/plugins/claude")"
+    tm new-window -d -t lab -n sh -c "$HOME/work" "bash -l"
+    tm select-window -t lab:opencode ;;
+
+  tmux)
+    load "$1"; sub=${2:-capture}; shift 2 || true
+    case "$sub" in
+      capture) if [ -n "${1:-}" ]; then tm capture-pane -p -t lab -S "-$1"; else tm capture-pane -p -t lab; fi ;;
+      send) tm send-keys -t lab "$@" ;;
+      select) tm select-window -t "lab:${1:?opencode|pi|claude|sh}" ;;
+      windows) tm list-windows -t lab -F '#{window_index} #{window_name}#{?window_active, (shown),}' ;;
+      *) echo "lab tmux <who> capture [N] | send <keys...> | select <win> | windows" >&2; exit 2 ;;
+    esac ;;
+
+  attach)
+    load "$1"
+    [ -n "${2:-}" ] && tm select-window -t "lab:$2"
+    exec "$LAB/bin/lab-env" "$WHO" --no-display env TERM="${TERM:-xterm-256color}" tmux -L yaplab attach -t lab ;;
+
+  rpc)
+    load "$1"; method=$2; params=${3:-'{}'}
+    tok=$(cat "$YAP_HOME/local-token")
+    curl -fsS "http://127.0.0.1:$YAP_PORT/rpc" -H 'content-type: application/json' -H "x-yap-token: $tok" \
+      -d "{\"method\":\"$method\",\"params\":$params}"
+    echo ;;
+
+  env)
+    load "$1"
+    sed -n 's/^\([A-Z_][A-Z0-9_]*\)=/export \1=/p' "$LAB/etc/$WHO.env"
+    [ -f "$XDG_RUNTIME_DIR/session.env" ] && sed 's/^/export /' "$XDG_RUNTIME_DIR/session.env" ;;
+
+  status)
+    echo "server: $(sysu is-active yaplab-server) http://127.0.0.1:18787 (YAP_DEV=1, data $LAB/server-data)"
+    for W in "${PEOPLE[@]}"; do
+      (
+        set -a; . "$LAB/etc/$W.env"; set +a
+        st=""
+        for u in node desk tmux term browser; do st+=" $u=$(sysu is-active yaplab-$u@$W)"; done
+        h=$(curl -fsS "http://127.0.0.1:$YAP_PORT/health" 2>/dev/null || echo '{}')
+        echo "$W: desktop $LAB_DISPLAY (nested kwin), node 127.0.0.1:$YAP_PORT, YAP_HOME $YAP_HOME, HOME $HOME"
+        echo "  $st"
+        echo "  health $h"
+      )
+    done ;;
+
+  restart)
+    what=${1:-all}
+    case "$what" in
+      server) sysu restart yaplab-server ;;
+      nodes) sysu restart yaplab-node@alice yaplab-node@bob ;;
+      harness) sysu restart yaplab-tmux@alice yaplab-tmux@bob; sysu restart yaplab-term@alice yaplab-term@bob ;;
+      apps) sysu restart yaplab-term@alice yaplab-term@bob yaplab-browser@alice yaplab-browser@bob ;;
+      desks) sysu restart yaplab-desk@alice yaplab-desk@bob
+             sysu start yaplab-term@alice yaplab-term@bob yaplab-browser@alice yaplab-browser@bob ;;
+      all) sysu restart yaplab-server; sleep 1
+           sysu restart yaplab-node@alice yaplab-node@bob yaplab-desk@alice yaplab-desk@bob yaplab-tmux@alice yaplab-tmux@bob
+           sysu start yaplab-term@alice yaplab-term@bob yaplab-browser@alice yaplab-browser@bob ;;
+      *) echo "server|nodes|harness|apps|desks|all" >&2; exit 2 ;;
+    esac ;;
+
+  *) echo "unknown command $cmd" >&2; usage 2 ;;
+esac

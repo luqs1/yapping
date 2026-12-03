@@ -3,7 +3,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { ago, canSee, chatTitle, messageText, otherHuman, pendingAssists, presence, resolveChat, timeOf, totalUnread, unread, type YapClient } from "./client.ts";
+import { ago, canSee, chatTitle, messageText, otherHuman, payloadLine, pendingAssists, presence, resolveChat, timeOf, totalUnread, unread, type YapClient } from "./client.ts";
 
 const text = (t: string, details: Record<string, unknown> = {}) => ({ content: [{ type: "text" as const, text: t }], details });
 
@@ -130,7 +130,7 @@ export function registerTools(pi: ExtensionAPI, yap: YapClient) {
 		description:
 			"List what the user's agent is holding for their approval on yapping (e.g. \"Send Theo 'Acme API docs v3.pdf'?\"). Read-only: the user approves or dismisses these themselves in /yap.",
 		promptSnippet: "List yapping proposals waiting for the user's approval",
-		promptGuidelines: ["Use yap_pending when the user asks what's waiting on them in yapping; tell them to approve with y in /yap."],
+		promptGuidelines: ["Use yap_pending when the user asks what's waiting on them in yapping; tell them to open /yap, press ↑ to pick the proposal, then y (or ctrl+y)."],
 		parameters: Type.Object({}),
 		async execute(_id, _params, signal) {
 			const state = await yap.current(signal);
@@ -138,7 +138,8 @@ export function registerTools(pi: ExtensionAPI, yap: YapClient) {
 			const lines = list.length
 				? list.map((a: any) => {
 						const c = state.chats.find((x: any) => x.id === a.chatId);
-						return `• ${c ? chatTitle(state, c) : a.chatId} [${a.chatId}]: ${a.proposal?.label}${a.proposal?.detail ? ` (${a.proposal.detail})` : ""}`;
+						const what = payloadLine(a.proposal?.payload);
+						return `• ${c ? chatTitle(state, c) : a.chatId} [${a.chatId}]: ${a.proposal?.label}${a.proposal?.detail ? ` (${a.proposal.detail})` : ""}${what ? ` — would send ${what}` : ""}`;
 					})
 				: ["Nothing waiting for approval."];
 			return text(lines.join("\n"), { count: list.length });

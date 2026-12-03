@@ -77,6 +77,8 @@ function toRpc(a: Record<string, any>): [string, Record<string, unknown>] | null
 			return ["dismiss", { id: a.assistId }];
 		case "invite_p2p":
 			return ["invite", {}];
+		case "create_chat":
+			return ["create_chat", { members: a.members, ...(a.title ? { title: a.title } : {}) }];
 		default:
 			return null;
 	}
@@ -146,6 +148,7 @@ export class YapClient {
 		if (this.viaNode) {
 			const s = await this.rpc("state", {}, signal);
 			s.typing ||= {};
+			if (s.node?.connected === false) s.node.offlineSince ??= this.state?.node?.offlineSince ?? Date.now();
 			return s;
 		}
 		const res = await fetch(this.url("/api/snapshot"), { signal: signal ?? AbortSignal.timeout(4000) });
@@ -177,6 +180,40 @@ export class YapClient {
 		const out = await res.json();
 		if (out?.error) throw new Error(`relay: ${out.error}`);
 		return out;
+	}
+
+	/** Open (or find) the DM with someone: the node's create_chat. Returns the chat, already in state. */
+	async startChat(userId: string): Promise<any> {
+		if (!this.viaNode) throw new Error("starting a chat needs the yapping node (not the demo relay)");
+		const out = await this.action({ t: "create_chat", members: [userId] });
+		const chat = out?.chat;
+		if (chat && this.state) {
+			chat.sees ||= {};
+			chat.unread ||= {};
+			if (!this.state.chats.some((c: any) => c.id === chat.id)) this.state.chats.push(chat);
+			this.state.messages[chat.id] ||= [];
+			this.fire({ type: "chat_update", chatId: chat.id, chat });
+		}
+		this.resync();
+		return chat;
+	}
+
+	// An event for a chat we've never heard of (a DM someone just started, a
+	// chat made in another app): the reducer can't place it, so take a fresh snapshot.
+	private resyncing = false;
+	resync() {
+		if (this.resyncing) return;
+		this.resyncing = true;
+		this.snapshot()
+			.then((s) => {
+				if (!this.state || (s.seq ?? 0) >= (this.state.seq ?? 0)) {
+					s.typing = this.state?.typing ?? s.typing ?? {};
+					this.state = s;
+					this.fire({ type: "snapshot" });
+				}
+			})
+			.catch(() => {})
+			.finally(() => (this.resyncing = false));
 	}
 
 	/** Fire-and-forget over the socket when live (cheap), HTTP otherwise. */
@@ -242,8 +279,17 @@ export class YapClient {
 						continue;
 					}
 					const before = this.state.seq;
+					const unknown = ev.chatId && !this.state.chats.some((c: any) => c.id === ev.chatId);
+					// cut off from the server since when: what you send from then waits in the node's outbox
+					const was = this.state.node?.connected !== false;
 					this.sim.applyEvent(this.state, ev);
+					if (ev.type === "connection") {
+						this.state.node ||= {};
+						if (!ev.connected && was) this.state.node.offlineSince = Date.now();
+						if (ev.connected) delete this.state.node.offlineSince;
+					}
 					if (this.state.seq !== before || !ev.seq) this.fire(ev);
+					if (unknown) this.resync();
 				}
 			}
 		} catch {
@@ -368,6 +414,27 @@ export function resolveChat(state: any, query: string): any | undefined {
 	return scored[0]?.c;
 }
 
+/** People you can message who have no DM with you yet (yapping contacts, not bridged ones). */
+export function contacts(state: any): any[] {
+	const dm = new Set(state.chats.filter((c: any) => c.kind === "dm").flatMap((c: any) => c.members));
+	return Object.entries(state.users || {})
+		.map(([id, u]: [string, any]) => ({ ...u, id: u?.id ?? id }))
+		.filter((u: any) => u.id !== state.me && !u.bridge && !u.agentOnly && !dm.has(u.id))
+		.sort((a: any, b: any) => String(a.name).localeCompare(String(b.name)));
+}
+
+/** "alice" → a contact with no DM yet (for /yap alice). */
+export function resolvePerson(state: any, query: string): any | undefined {
+	const q = norm(query);
+	if (!q) return undefined;
+	const list = contacts(state);
+	return (
+		list.find((u) => [u.id, u.name, u.handle].filter(Boolean).some((n) => norm(String(n)) === q)) ??
+		list.find((u) => [u.id, u.name, u.handle].filter(Boolean).some((n) => norm(String(n)).startsWith(q))) ??
+		list.find((u) => [u.name].filter(Boolean).some((n) => norm(String(n)).split(" ").includes(q)))
+	);
+}
+
 export function timeOf(ts: number) {
 	const d = new Date(ts);
 	const hm = d.toTimeString().slice(0, 5);
@@ -401,12 +468,12 @@ export function attachmentText(state: any, sim: Sim, m: any): string {
 	const a = m.attachment || {};
 	const icon = a.type === "event" ? "📅" : a.type === "file" ? "📎" : "🔗";
 	const by = m.assistedBy ? ` (sent with ${sim.HARNESSES[m.assistedBy]?.name ?? m.assistedBy})` : "";
-	return `${icon} ${a.title ?? a.type}${a.subtitle ? ` — ${a.subtitle}` : ""}${by}`;
+	return `${icon} ${a.title ?? a.type}${a.subtitle ? ` — ${a.subtitle}` : ""}${a.url ? ` · ${shortUrl(a.url)}` : ""}${by}`;
 }
 
 export function messageText(state: any, sim: Sim, m: any): string {
 	if (m.kind === "attachment") return attachmentText(state, sim, m);
-	return m.text || "";
+	return `${m.text || ""}${m.assistedBy ? ` (${sentWith(sim, m)})` : ""}`;
 }
 
 /** Proposals your agent is holding for your approval (assist.state === "ready"). */
@@ -414,6 +481,51 @@ export function pendingAssists(state: any, chatId?: string): any[] {
 	return Object.values(state.assists || {}).filter((a: any) => a.state === "ready" && (!chatId || a.chatId === chatId));
 }
 
+/** The node can't reach the yapping server right now (it says so in its state and events). */
+export function serverDown(state: any): boolean {
+	return state?.node?.connected === false;
+}
+
+/** Yours, sent while the node was cut off: not out yet (it waits in the node's outbox). */
+export function unsent(state: any, m: any): boolean {
+	return serverDown(state) && m?.from === state.me && m.ts >= (state.node?.offlineSince ?? 0);
+}
+
+export const OFFLINE_HINT = "Offline — can't reach yapping. What you send now goes out when you're back.";
+
+/** The newest thing a person said in a chat (yapping's own notices don't count). */
+export function lastReal(state: any, chatId: string): any {
+	return (state.messages?.[chatId] || []).filter((m: any) => m.kind !== "system").at(-1);
+}
+
 export function canSee(state: any, chat: any): boolean {
 	return !!chat?.sees?.[state.me];
+}
+
+/** Proposals you can actually see: ready, in a chat your agents can see. */
+export function waitingAssists(state: any, chatId?: string): any[] {
+	return pendingAssists(state, chatId).filter((a: any) => canSee(state, state.chats.find((c: any) => c.id === a.chatId)));
+}
+
+/** "https://www.docs.example.test/review/" → "docs.example.test/review" */
+export function shortUrl(url?: string): string {
+	if (!url) return "";
+	return String(url)
+		.replace(/^[a-z]+:\/\//i, "")
+		.replace(/^www\./, "")
+		.replace(/[?#].*$/, "")
+		.replace(/\/$/, "");
+}
+
+/** What a proposal will send, in one line: `🔗 Design review notes · docs.example.test/review` or `"the words"`. */
+export function payloadLine(payload: any): string {
+	if (!payload) return "";
+	if (payload.kind === "text") return `“${String(payload.text ?? "").replace(/\s+/g, " ").trim()}”`;
+	const icon = payload.kind === "event" ? "📅" : payload.kind === "file" ? "📎" : "🔗";
+	return [`${icon} ${payload.title ?? payload.kind}`, payload.subtitle, shortUrl(payload.url)].filter(Boolean).join(" · ");
+}
+
+/** "sent with Claude": the harness that helped send a message, by name. */
+export function sentWith(sim: Sim, m: any): string {
+	return m?.assistedBy ? `sent with ${sim.HARNESSES[m.assistedBy]?.name ?? m.assistedBy}` : "";
 }

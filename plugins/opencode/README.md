@@ -30,22 +30,39 @@ Then open opencode and type `/yap` (or press `ctrl+x` then `p`).
 **The TUI** (`tui.tsx`)
 
 - `/yap` (or `/yap theo`, or `<leader>p`) opens yapping full screen: chats with unread counts and a muted
-  source tag (WhatsApp / iMessage / Slack), human messages, attachments and a composer.
+  source tag (WhatsApp / iMessage / Slack), human messages, attachments and a composer. It opens on the chat
+  holding something that's waiting for you, if there is one. Because `/yap` takes an argument, opencode's
+  autocomplete turns the first Enter into `/yap ` and the second runs it; `/yapping` opens in one Enter.
 - opencode shows up only as a tiny chibi of its logo, under the message it's dealing with:
   - `▐·▂•▌ Reading`: its eyes scan.
   - `▐°▂°▌ I'll send Finn the link… once they say yes…`: waiting.
   - `▐°o°▌⠆▐°o°▌ Talking to Finn's opencode`: two chibis jiggle side by side.
-  - `▐°▿°▌! Send Finn the demo link and a test login?`: ready. `ctrl+y` sends it, `ctrl+n` is not now.
-  - `▐^▂^▌ Sent…`: done. It then settles to a tiny `◧`.
+  - `▐°▿°▌! Send Finn the demo link and a test login?`: ready, with a dim line of exactly what would be sent
+    (`🔗 Demo · demo.example.test/finn`, or the quoted words). Every waiting proposal is drawn, stacked under
+    its message, with the chibi of the agent that made it (Claude's, pi's or opencode's own). `ctrl+y` sends the
+    bottom one and `ctrl+n` is not now, but only once that card has been on screen, as the bottom card, for
+    0.7 s: otherwise the first press scrolls it into view (or, from another chat, jumps to the chat holding it),
+    and a press within 0.7 s says *Read it first — ctrl+y in a moment* and sends nothing. A double-tap, a held
+    key, or a new card sliding in under your finger sends nothing.
+  - `▐^▂^▌ Sent…`: done. It then settles to a tiny mark with its word: `◧ Sent`, `◧ Not now`, or `✳ Read`
+    (in the agent's own mark). A finished read marks only the newest message read in the chat, like a read
+    receipt, so there's no mark under every line.
 - `ctrl+l` (or clicking a chibi) opens the observation view: what your opencode and theirs said to each other.
-- The chat header has the per-chat toggle *opencode can / can't see this chat* (`ctrl+s`). Family chats start off,
-  and when a chat is off nothing agent-ish appears in it.
+- The chat header has the per-chat switch *Your agents can / can't see this chat* (`ctrl+s`): one setting for all
+  your agents (opencode, Claude, pi), and a notice above the composer says what it grants. When a chat is off nothing agent-ish
+  appears in it. If the other person's switch is on, a quiet line says so. People you haven't messaged yet are
+  listed under *Start a chat*; your first message creates the DM.
 - Bridged chats show one muted line from the bridge (e.g. *Their agent can't join you on WhatsApp.*) and
   *Invite to yapping* (`ctrl+b`).
 - `/yap-panel` opens the same view as a side panel next to your session. `/yap-waiting` reviews pending approvals
   in a dialog. `/yap-send finn on my way` sends straight from the prompt.
-- The session sidebar lists unread chats and pending approvals. The prompt footer shows `▐°▿°▌! 2  yap 3`.
-  A toast pops up when a message arrives or when something becomes ready.
+- A band above the session's prompt (and under the prompt on the home screen) keeps the oldest waiting proposal
+  in view: `▐°▿°▌! Send Bob the staging link? · 🔗 Staging · staging.example.test/app  +1 more · /yapping to review`.
+  Click it, or type `/yapping`, to review it.
+- The session sidebar lists unread chats and pending approvals. The prompt footer shows `yap 2 waiting · 3 unread`.
+  A short toast pops up when a message arrives or when something becomes ready, but not while yapping is open:
+  there, new messages show in the chat list and yapping's own notices sit on a line above the composer, so
+  nothing covers its header.
 
 ## Develop locally
 

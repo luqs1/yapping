@@ -471,6 +471,10 @@ export function applyEvent(state, ev) {
     case 'presence':
       if (state.users[ev.user]) Object.assign(state.users[ev.user], { status: ev.status, harness: ev.harness, clients: ev.clients })
       break
+    case 'connection':
+      // The node lost or regained the server: surfaces say "offline" meanwhile.
+      state.node = { ...(state.node || {}), connected: !!ev.connected }
+      break
     case 'chat_update': {
       const i = state.chats.findIndex((c) => c.id === ev.chatId)
       if (i >= 0) state.chats[i] = ev.chat

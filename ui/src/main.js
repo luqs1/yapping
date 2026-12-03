@@ -5,6 +5,11 @@ const params = new URLSearchParams(location.search)
 // Headless screenshots can't advance entrance animations; show end states.
 if (/HeadlessChrome/.test(navigator.userAgent)) document.documentElement.classList.add('shot')
 
+// Which OS draws our type: the title serif is only good where the system
+// ships one (Apple, Windows); elsewhere (Linux) the title uses the sans.
+const ua = `${navigator.userAgentData?.platform || ''} ${navigator.platform || ''} ${navigator.userAgent}`
+document.documentElement.dataset.os = /Mac|iPhone|iPad/i.test(ua) ? 'apple' : /Win/i.test(ua) ? 'windows' : /Android|CrOS/i.test(ua) ? 'other' : 'linux'
+
 const root = document.getElementById('yap')
 root.innerHTML = SKELETON
 

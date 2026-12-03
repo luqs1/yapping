@@ -15,6 +15,7 @@ export { applyEvent, helpers, HARNESSES, BRIDGES }
 /** Inside opencode, "your agent" is opencode. */
 export const LOCAL = "opencode"
 
+export type Payload = { kind: "text" | "link" | "file" | "event"; text?: string; title?: string; subtitle?: string; url?: string }
 export type Attachment = { type: "link" | "file" | "event"; title: string; subtitle?: string; url?: string }
 export type Msg = {
   id: string
@@ -47,7 +48,7 @@ export type Assist = {
   agents: { owner: string; harness: string }[]
   state: "reading" | "waiting" | "talking" | "working" | "ready" | "done" | "dismissed"
   line: string
-  proposal?: { label: string; detail?: string; action: string }
+  proposal?: { label: string; detail?: string; action: string; payload?: Payload }
   log: { who: "mine" | "them"; text: string; at: number }[]
   startedAt: number
 }
@@ -62,6 +63,8 @@ export type State = {
   bridges: Record<string, any>
   harnesses: Record<string, any>
   typing?: Record<string, Record<string, number>>
+  /** Whether the node can reach the yapping server; offlineSince is when it lost it. */
+  node?: { connected?: boolean; offlineSince?: number; [k: string]: unknown }
 }
 
 export type YapOptions = { relay?: string; user?: string; node?: string; home?: string }
@@ -91,6 +94,7 @@ function toRpc(a: Record<string, any>): [string, Record<string, unknown>] | null
     case "approve": return ["approve", { id: a.assistId }]
     case "dismiss": return ["dismiss", { id: a.assistId }]
     case "invite_p2p": return ["invite", {}]
+    case "create_chat": return ["create_chat", { members: a.members, ...(a.title ? { title: a.title } : {}) }]
     default: return null
   }
 }
@@ -204,9 +208,39 @@ export function bridgeNote(transport: string): string {
   return (BRIDGES as any)[transport]?.note || ""
 }
 
-/** The harness shown for an agent: your own agent is the harness you're in. */
-export function harnessOf(state: State, agent: { owner: string; harness: string }) {
-  return agent.owner === state.me ? LOCAL : agent.harness
+/** The harness shown for an agent: the one that did the work (the node records it), so a
+ *  proposal Claude or pi made looks like Claude or pi here too; else the harness you're in. */
+export function harnessOf(state: State, agent?: { owner: string; harness: string }) {
+  if (!agent) return LOCAL
+  return agent.owner === state.me ? agent.harness || LOCAL : agent.harness
+}
+
+/** One cell per harness, for where a chibi doesn't fit (a settled mark). */
+export const GLYPH: Record<string, string> = { opencode: "◧", claude: "✳", pi: "π", codex: "◎" }
+
+/** The word under a message an agent finished with. */
+export function settledWord(a: Assist) {
+  if (a.state === "dismissed") return "Not now"
+  if ((a as any).sentMsgId || /^sent\b/i.test(a.line ?? "")) return "Sent"
+  return "Read"
+}
+
+/** A finished look with nothing sent or skipped ("Read it"). */
+export function isGlance(a: Assist) {
+  return a.state === "done" && settledWord(a) === "Read"
+}
+
+/** The newest message in a chat that one of your agents has read (a glance), if any. */
+export function lastRead(state: State, chatId: string): string | undefined {
+  const at = new Map((state.messages[chatId] ?? []).map((m, i) => [m.id, i] as [string, number]))
+  let best: string | undefined
+  let bi = -1
+  for (const a of Object.values(state.assists)) {
+    if (a.chatId !== chatId || !isGlance(a)) continue
+    const i = at.get(a.msgId) ?? -1
+    if (i > bi) [best, bi] = [a.msgId, i]
+  }
+  return best
 }
 
 export function harnessName(harness: string) {
@@ -258,12 +292,55 @@ export function sortedChats(state: State) {
 const ICON: Record<string, string> = { link: "🔗", file: "📎", event: "📅" }
 
 export function attachmentLine(a: Attachment) {
-  return `${ICON[a.type] ?? "📎"} ${a.title}${a.subtitle ? ` · ${a.subtitle}` : ""}`
+  return `${ICON[a.type] ?? "📎"} ${a.title}${a.subtitle ? ` · ${a.subtitle}` : ""}${a.url ? ` · ${shortUrl(a.url)}` : ""}`
 }
 
 export function messageText(state: State, m: Msg) {
   if (m.kind === "attachment" && m.attachment) return attachmentLine(m.attachment)
   return m.text
+}
+
+/** "https://www.docs.example.test/review/" → "docs.example.test/review" */
+export function shortUrl(url?: string) {
+  if (!url) return ""
+  return String(url).replace(/^[a-z]+:\/\//i, "").replace(/^www\./, "").replace(/[?#].*$/, "").replace(/\/$/, "")
+}
+
+/** What a proposal will send, in one line: `🔗 Design review notes · docs.example.test/review` or `"the words"`. */
+export function payloadLine(p?: Payload) {
+  if (!p) return ""
+  if (p.kind === "text") return `“${String(p.text ?? "").replace(/\s+/g, " ").trim()}”`
+  return [`${ICON[p.kind] ?? "📎"} ${p.title ?? p.kind}`, p.subtitle, shortUrl(p.url)].filter(Boolean).join(" · ")
+}
+
+/** "sent with Claude": the message's own harness, whoever sent it. */
+export function sentWith(m: Msg) {
+  return m.assistedBy ? `sent with ${harnessName(m.assistedBy)}` : ""
+}
+
+/** Cut at the end with an ellipsis (opentui's own truncate cuts in the middle). */
+export function clip(text: string, width: number) {
+  const chars = [...text]
+  return chars.length <= width ? text : chars.slice(0, Math.max(0, width - 1)).join("") + "…"
+}
+
+/** People with no DM yet (yapping contacts, not bridged ones), to start a chat with. */
+export function contacts(state: State): any[] {
+  const dm = new Set(state.chats.filter((c) => c.kind === "dm").flatMap((c) => c.members))
+  return Object.entries(state.users || {})
+    .map(([id, u]: [string, any]) => ({ ...u, id: u?.id ?? id }))
+    .filter((u) => u.id !== state.me && !u.bridge && !dm.has(u.id))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)))
+}
+
+/** "Alice's agents can see this chat": the other people's switches. */
+export function othersSee(state: State, chat?: Chat) {
+  if (!chat) return ""
+  const who = chat.members.filter((id) => id !== state.me && chat.sees?.[id]).map((id) => state.users[id]?.name ?? id)
+  if (!who.length) return ""
+  // "agents", as the notices in the chat say: one switch covers all of theirs
+  if (who.length === 1) return `${who[0]}'s agents can see this chat`
+  return `${who.slice(0, -1).join(", ")} and ${who.at(-1)}'s agents can see this chat`
 }
 
 export function assistFor(state: State, msgId: string): Assist | undefined {
@@ -272,6 +349,11 @@ export function assistFor(state: State, msgId: string): Assist | undefined {
 
 export function pending(state: State, chatId?: string): Assist[] {
   return helpers.pending(state, chatId)
+}
+
+/** Proposals you can actually see: ready, in a chat your agents can see. */
+export function waiting(state: State, chatId?: string): Assist[] {
+  return pending(state, chatId).filter((a) => sees(state, state.chats.find((c) => c.id === a.chatId)!))
 }
 
 export function busy(state: State, chatId?: string): Assist[] {
@@ -285,4 +367,23 @@ export function time(ts: number) {
 export function totalUnread(state: State | undefined) {
   if (!state) return 0
   return state.chats.reduce((n, c) => n + unread(state, c), 0)
+}
+
+// ── the node's link to the server ─────────────────────────────────────────
+
+/** The node can't reach the yapping server right now. */
+export function serverDown(state: State | undefined) {
+  return state?.node?.connected === false
+}
+
+/** Yours, sent while the node was cut off: it waits in the node's outbox. */
+export function unsent(state: State, m: Msg) {
+  return serverDown(state) && m.from === state.me && m.ts >= (state.node?.offlineSince ?? 0)
+}
+
+export const OFFLINE_HINT = "Offline — can't reach yapping. What you send now goes out when you're back."
+
+/** The newest thing a person said (yapping's own notices don't count). */
+export function lastReal(state: State, chatId: string): Msg | undefined {
+  return (state.messages[chatId] ?? []).filter((m) => m.kind !== "system").at(-1)
 }

@@ -21,7 +21,7 @@ export type ConnOpts = {
 
 export function createConnection(o: ConnOpts) {
   const log = o.log || (() => {})
-  const maxBackoff = o.maxBackoff ?? 30000
+  const maxBackoff = o.maxBackoff ?? 10000 // back within ~10 s of the server returning
   let ws: WebSocket | null = null
   let open = false
   let stopped = false

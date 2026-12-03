@@ -40,6 +40,9 @@ export function normalize(snap) {
     bridges,
     harnesses: { ...HARNESSES, ...(s.harnesses || {}) },
     typing: {},
+    // Whether the node can reach the yapping server right now. Cut off since
+    // offlineSince: what you send from then on waits in the node's outbox.
+    node: { ...(s.node || {}), ...(s.node?.connected === false ? { offlineSince: s.node.offlineSince || Date.now() } : {}) },
   }
 }
 
@@ -77,6 +80,17 @@ export function reduce(state, ev) {
     case 'message':
       state.messages[ev.chatId] ||= []
       break
+    case 'connection': {
+      // Remember when we lost the server, so messages sent since then can say
+      // they haven't gone out yet. Back online: the node flushes its outbox.
+      const was = state.node?.connected !== false
+      const node = { ...(state.node || {}), connected: !!ev.connected }
+      if (!ev.connected && was) node.offlineSince = Date.now()
+      if (ev.connected) delete node.offlineSince
+      state.node = node
+      state.seq = ev.seq || state.seq
+      return state
+    }
   }
   return applyEvent(state, ev)
 }

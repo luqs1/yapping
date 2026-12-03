@@ -61,6 +61,7 @@ export type Snap = {
   messages: Record<string, Msg[]>
   assists: Assist[]
   bridges: Record<string, { name: string; note?: string }>
+  online?: boolean
 }
 
 export type View = { chat: string | null; open: string[]; band: string | null }
