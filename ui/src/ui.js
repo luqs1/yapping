@@ -452,7 +452,7 @@ export function mount(root, yap) {
       <p class="lk-status"><span class="ell"><i></i><i></i><i></i></span>Waiting for your phone</p>
       ${n === 'whatsapp' ? `<button class="btn-text lk-alt" data-link-phone="${esc(n)}">Only have your phone? Use your number instead</button>` : ''}`
     } else if (L.phase === 'linked') {
-      body = `<div class="lk-done"><span class="lk-ok net-bg-${esc(n)}">${I.check}</span><p><b>${esc(nm)} is connected</b>${L.account ? `<small>${esc(L.account)}</small>` : ''}</p><p class="dim">Your ${esc(nm)} chats will appear in the list, labelled ${esc(nm)}.</p><button class="btn-dark" data-close-link="1">Done</button></div>`
+      body = `<div class="lk-done"><span class="lk-ok net-bg-${esc(n)}">${I.check}</span><p><b>${esc(nm)} is connected</b>${L.account ? `<small>${esc(L.account)}</small>` : ''}</p><p class="dim">Your ${esc(nm)} chats will appear in the list, labelled ${esc(nm)}.</p>${n === 'whatsapp' ? `<p class="dim">Keep WhatsApp on your phone: if it isn’t opened for 14 days, WhatsApp disconnects linked devices.</p>` : ''}<button class="btn-dark" data-close-link="1">Done</button></div>`
     } else if (L.phase === 'error') {
       const notYet = /not_set_up|not_implemented|unknown|not set up/i.test(`${L.code} ${L.error}`)
       body = `<div class="lk-done"><p><b>${notYet ? `${esc(nm)} linking isn’t set up yet` : `Couldn’t get a code`}</b></p><p class="dim">${notYet ? `Your yapping app on this Mac doesn’t do ${esc(nm)} yet. It’s coming in the next update; nothing to do for now.` : esc(L.error || 'Something went wrong.')}</p><div class="lk-a">${notYet ? '' : `<button class="btn-dark" data-link="${esc(n)}">Try again</button>`}<button class="btn-text" data-close-link="1">Close</button></div></div>`
