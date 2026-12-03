@@ -18,6 +18,7 @@ import * as dir from './directory'
 import * as oauth from './oauth'
 import * as chats from './chats'
 import * as blobs from './blobs'
+import * as groups from './groups'
 import { mcpHandler, mcpPreflight } from './mcp'
 import { message, platformOf } from './pages'
 import { bearer, deviceByToken } from './users'
@@ -73,6 +74,13 @@ export function startServer(env: Record<string, string | undefined> = process.en
       '/api/invites': { POST: r(dir.createInvite) },
       '/api/invites/:code/accept': { POST: (req) => dir.acceptInvite(ctx, req, req.params.code) },
       '/i/:code': { GET: (req) => dir.invitePage(ctx, req, req.params.code), POST: (req) => dir.invitePagePost(ctx, req, req.params.code) },
+
+      // Groups: one link onboards a whole group (groups.ts).
+      '/api/groups': { GET: r(groups.apiGroups), POST: r(groups.apiCreateGroup) },
+      '/api/groups/:code/join': { POST: (req) => groups.apiJoinGroup(ctx, req, req.params.code) },
+      '/api/groups/:id/leave': { POST: (req) => groups.apiLeaveGroup(ctx, req, req.params.id) },
+      '/g/:code': { GET: (req) => groups.groupPage(ctx, req, req.params.code), POST: (req) => groups.groupPagePost(ctx, req, req.params.code) },
+      '/groups/new': { GET: r(groups.newGroupPage), POST: r(groups.newGroupPost) },
 
       // Encrypted file bytes.
       '/api/blobs': { POST: r(blobs.putBlob) },

@@ -30,6 +30,7 @@ import { beginLogin, openInBrowser, type PendingLogin } from './login'
 import { loadConfig, saveConfig, type Config, type User } from './paths'
 import { serverApi, type ServerDevice } from './server-api'
 import { openStore, type Device, type Json } from './store'
+import { policyGate } from './policy-gate'
 
 export const VERSION = '0.2.0'
 
@@ -149,6 +150,7 @@ export async function startNode(opts: NodeOpts) {
     return id
   }
   const api = () => serverApi(cfg.server, cfg.deviceToken)
+  const policy = policyGate(store, () => needMe()) // relationship tiers and send limits (policy.ts)
   const later = (fn: () => void, ms: number) => {
     const t = setTimeout(() => { timers.delete(t); if (!stopped) fn() }, ms)
     timers.add(t)
@@ -205,7 +207,7 @@ export async function startNode(opts: NodeOpts) {
 
   async function refreshContacts() {
     const list = await api().contacts()
-    for (const c of list) if (c?.user?.id) upsertUser(c.user)
+    for (const c of list) if (c?.user?.id) { upsertUser(c.user); policy.setTier(c.user.id, c.relationship?.tier) }
     return list
   }
 
@@ -325,6 +327,25 @@ export async function startNode(opts: NodeOpts) {
     return chat
   }
 
+  // A server group (server/src/groups.ts): one chat, `grp:<id>`, whose members
+  // the server keeps. Joining, leaving and renaming arrive as {t:'group'}.
+  function syncGroup(g: { id: string; title: string; members: string[] }) {
+    const myId = needMe()
+    if (!g?.id?.startsWith('grp:') || !Array.isArray(g.members)) return
+    const members = [...g.members].sort()
+    const chat = store.chat(g.id)
+    if (!members.includes(myId)) {
+      if (chat && chat.members.includes(myId)) saveChat({ ...chat, members: chat.members.filter((m: string) => m !== myId), left: true })
+      return
+    }
+    if (!chat) return saveChat(newChat({ id: g.id, kind: 'group', members, title: g.title }), Date.now())
+    if (chat.title !== g.title || chat.members.join() !== members.join() || chat.left) saveChat({ ...chat, title: g.title, members, left: undefined })
+  }
+  async function syncGroups() {
+    if (!cfg.deviceToken) return
+    for (const g of await api().groups()) syncGroup({ id: g.chat, title: g.title, members: g.members })
+  }
+
   // ── Messages ──────────────────────────────────────────────────────────
   // A wire 'message' event as a sim.js message.
   const toMessage = (ev: WireEvent, chat: Json): Json => ({
@@ -357,7 +378,7 @@ export async function startNode(opts: NodeOpts) {
       if (ev.kind !== 'message') return false // nothing to react to yet
       chat = newChat(ref)
       saveChat(chat, ev.ts)
-    } else if (chat.kind === 'group' && chat.members.includes(ev.from) && (ref.title !== chat.title || ref.members.join() !== chat.members.join())) {
+    } else if (chat.kind === 'group' && !String(chat.id).startsWith('grp:') && chat.members.includes(ev.from) && (ref.title !== chat.title || ref.members.join() !== chat.members.join())) {
       // Group members may rename it or change who's in it.
       chat = { ...chat, title: ref.title || chat.title, members: [...ref.members] }
       saveChat(chat)
@@ -529,6 +550,12 @@ export async function startNode(opts: NodeOpts) {
       case 'contact_added':
         if (f.user?.id) upsertUser(f.user)
         break
+      case 'relationship':
+        policy.setTier(String(f.userId), f.tier)
+        break
+      case 'group':
+        serial(async () => syncGroup(f.group))
+        break
       case 'rpc':
         // The gateway: a chat host called /mcp as this person.
         void call(f.method, { ...(f.params || {}), ...(f.via?.harness && !f.params?.harness ? { harness: f.via.harness } : {}) }).then(
@@ -551,6 +578,7 @@ export async function startNode(opts: NodeOpts) {
         ensureMe()
         await refreshMyDevices().catch((e) => log('me:', e.message))
         await refreshContacts().catch((e) => log('contacts:', e.message))
+        await syncGroups().catch((e) => log('groups:', e.message))
         if (me()) setPresence(me()!, 'online')
         await flush()
       })
@@ -811,6 +839,7 @@ export async function startNode(opts: NodeOpts) {
           title: c.title,
           kind: c.kind,
           transport: c.transport,
+          ...(c.transport === 'yap' ? { tier: policy.chatTier(c) } : {}),
           unread: c.unread?.[myId] || 0,
           sees,
           ...(sees
@@ -877,6 +906,8 @@ export async function startNode(opts: NodeOpts) {
       if (!text.trim()) throw new RpcError('bad_request', 'Nothing to send.')
       if (viaAgent && !toAgent && [...text].length > AGENT_MAX_CHARS)
         throw new RpcError('too_long', `That's ${[...text].length} characters; words you send to a person for the user are capped at ${AGENT_MAX_CHARS}. Shorten it, or send the detail to their agent (yap_agent_send).`)
+      const refused = toAgent ? policy.agent(chat, [...text].length, false) : viaAgent ? policy.human(chat, text) : null
+      if (refused) throw new RpcError(refused.code, refused.message)
       if (chat.transport !== 'yap') {
         if (toAgent) throw new RpcError('bad_request', `${NETWORK_NAME(chat.transport)} can't hide agent messages from people, so agents only talk over yapping chats.`)
         const message = await sendBridged(chat, text, { replyTo: p.replyTo ? String(p.replyTo) : undefined, ...(viaAgent ? { assistedBy: harnessOf(p) } : {}) })
@@ -926,6 +957,8 @@ export async function startNode(opts: NodeOpts) {
       const toAgent = p.to === 'agent'
       const caption = String(p.text ?? p.caption ?? '').slice(0, toAgent ? AGENT_STREAM_MAX : 4000)
       if (p.agent === true && !toAgent && [...caption].length > AGENT_MAX_CHARS) throw new RpcError('too_long', `Captions you write for a person are ${AGENT_MAX_CHARS} characters at most.`)
+      const refused = p.agent === true && toAgent ? policy.agent(chat, [...caption].length, true) : null
+      if (refused) throw new RpcError(refused.code, refused.message)
       const thumb = typeof p.thumb === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(p.thumb) && p.thumb.length <= MAX_THUMB ? p.thumb : undefined
       const sha256 = createHash('sha256').update(data).digest('hex')
       const sealed = sealFile(data)
@@ -1065,7 +1098,7 @@ export async function startNode(opts: NodeOpts) {
     async contacts() {
       if (cfg.deviceToken) await refreshContacts().catch(() => {})
       const myId = needMe()
-      return store.users().filter((u) => u.id !== myId)
+      return store.users().filter((u) => u.id !== myId).map((u) => (u.bridge ? u : { ...u, tier: policy.tierOf(u.id) }))
     },
 
     async invite() {

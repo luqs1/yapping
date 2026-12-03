@@ -233,12 +233,22 @@ describe('mcp', () => {
     expect(r.result.capabilities.tools).toBeDefined()
     expect(r.result.capabilities.resources).toBeDefined()
     expect(r.result.instructions).toContain('Two streams, never blurred')
+    // Relationship tiers and the human-stream limits travel with the instructions.
+    for (const tier of ['close', 'team', 'group', 'acquaintance']) expect(r.result.instructions).toContain(`- ${tier}:`)
+  })
+
+  test('yap_group makes a group and its link on the server, no node needed', async () => {
+    const r = await mcp('tools/call', { name: 'yap_group', arguments: { title: 'Reading group' } })
+    expect(r.result.isError).toBeFalsy()
+    expect(r.result.structuredContent).toMatchObject({ title: 'Reading group', members: [alice.user.id] })
+    expect(r.result.structuredContent.url).toMatch(new RegExp(`^${base}/g/`))
+    expect(r.result.structuredContent.chat).toBe(`grp:${r.result.structuredContent.id}`)
   })
 
   test('tools/list: annotations, app-only visibility, ChatGPT entrypoints', async () => {
     const { result } = await mcp('tools/list')
     const t = Object.fromEntries(result.tools.map((x: any) => [x.name, x]))
-    expect(Object.keys(t).sort()).toEqual(['yap_agent_send', 'yap_approve', 'yap_bridge', 'yap_contacts', 'yap_create_chat', 'yap_dismiss', 'yap_fetch_file', 'yap_file_data', 'yap_inbox', 'yap_invite', 'yap_mark_read', 'yap_propose', 'yap_react', 'yap_read', 'yap_send', 'yap_send_file', 'yap_send_file_own', 'yap_send_own', 'yap_set_sees', 'yap_sync'])
+    expect(Object.keys(t).sort()).toEqual(['yap_agent_send', 'yap_approve', 'yap_bridge', 'yap_contacts', 'yap_create_chat', 'yap_dismiss', 'yap_fetch_file', 'yap_file_data', 'yap_group', 'yap_inbox', 'yap_invite', 'yap_mark_read', 'yap_propose', 'yap_react', 'yap_read', 'yap_send', 'yap_send_file', 'yap_send_file_own', 'yap_send_own', 'yap_set_sees', 'yap_sync'])
     expect(t.yap_inbox.annotations.readOnlyHint).toBe(true)
     expect(t.yap_read.annotations.readOnlyHint).toBe(true)
     expect(t.yap_send.annotations.destructiveHint).toBe(true)
@@ -247,7 +257,7 @@ describe('mcp', () => {
     for (const name of ['yap_sync', 'yap_approve', 'yap_dismiss', 'yap_set_sees', 'yap_react', 'yap_mark_read', 'yap_bridge', 'yap_send_own', 'yap_create_chat', 'yap_send_file_own', 'yap_file_data'])
       expect(t[name]._meta.ui.visibility).toEqual(['app'])
     // Safe for the model as well (phones may have no sidebar): contacts and invite links.
-    for (const name of ['yap_contacts', 'yap_invite']) expect(t[name]._meta.ui.visibility).toEqual(['model', 'app'])
+    for (const name of ['yap_contacts', 'yap_invite', 'yap_group']) expect(t[name]._meta.ui.visibility).toEqual(['model', 'app'])
     expect(t.yap_contacts.annotations.readOnlyHint).toBe(true)
     expect(t.yap_inbox._meta.ui.resourceUri).toBe('ui://yapping/sidebar')
     expect(t.yap_inbox._meta['ui/resourceUri']).toBe('ui://yapping/sidebar')
@@ -295,7 +305,7 @@ describe('mcp', () => {
     const client = new Client({ name: 'test', version: '1' })
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${token}` } } }))
     const tools = await client.listTools()
-    expect(tools.tools.length).toBe(20)
+    expect(tools.tools.length).toBe(21)
     const r: any = await client.callTool({ name: 'yap_inbox', arguments: {} })
     expect(r.structuredContent.items[0].title).toBe('Bob')
     await client.close()
