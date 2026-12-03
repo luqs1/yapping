@@ -75,7 +75,7 @@ export function signinPage(ctx: Ctx, req: Request) {
         // Come back here after Google/Apple or an email link, so we finish the
         // sign-in and send you where you were going (next), not to /.
         const back = location.href
-        Clerk.mountSignIn(document.getElementById('clerk'), { withSignUp: true, forceRedirectUrl: back, fallbackRedirectUrl: back, signUpForceRedirectUrl: back, signUpFallbackRedirectUrl: back })
+        Clerk.mountSignIn(document.getElementById('clerk'), { appearance: { variables: { colorPrimary: '#0d2531', fontFamily: '"Instrument Sans", -apple-system, sans-serif', borderRadius: '14px' } }, withSignUp: true, forceRedirectUrl: back, fallbackRedirectUrl: back, signUpForceRedirectUrl: back, signUpFallbackRedirectUrl: back })
         Clerk.addListener(({ session }) => { if (session) enter() })
       })`,
   })
