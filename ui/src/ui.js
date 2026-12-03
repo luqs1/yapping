@@ -5,6 +5,7 @@ import { helpers } from '../../shared/sim.js'
 import { chibi } from '../../shared/chibi.js'
 import { NETWORKS, netGlyph, I } from './icons.js'
 import { qrSVG } from './qr.js'
+import { bridgeUnavailable, probeBridge } from './bridge-gate.js'
 import { reduce } from './store.js'
 
 const params = new URLSearchParams(location.search)
@@ -25,6 +26,7 @@ export function mount(root, yap) {
     observe: null, // assist id shown in "what it did"
     observeFollow: params.get('observe') === '1',
     menu: params.get('menu') === '1',
+    canBridge: false, // can this host link WhatsApp/Slack? (bridge-gate.js; hidden until known)
     link: null, // { network, phase: 'loading'|'qr'|'linked'|'error', qr, error, expiresAt }
     notice: null,
     firstPaint: true,
@@ -186,7 +188,7 @@ export function mount(root, yap) {
       const ppl = people()
       html = ppl.length
         ? `<div class="welcome"><p class="wl-t">No chats yet</p><p class="wl-s">Say hi to someone you know on yapping.</p></div>${ppl.map((u) => personRow(u)).join('')}<div class="wl-inv">${inviteHTML()}</div>`
-        : `<div class="welcome"><p class="wl-t">No chats yet</p><p class="wl-s">Nobody you know is on yapping yet. Invite someone, or bring in your WhatsApp chats with +.</p></div><div class="wl-inv">${inviteHTML()}</div>`
+        : `<div class="welcome"><p class="wl-t">No chats yet</p><p class="wl-s">Nobody you know is on yapping yet. ${ui.canBridge ? 'Invite someone, or bring in your WhatsApp chats with +.' : 'Invite someone to start.'}</p></div><div class="wl-inv">${inviteHTML()}</div>`
     }
     $('.rows').innerHTML = html
     const total = S.chats.reduce((a, c) => a + unread(c), 0)
@@ -404,9 +406,9 @@ export function mount(root, yap) {
     el.innerHTML = `${ppl.length ? `<div class="mn-k">Message someone</div><div class="mn-people">${ppl.map((u) => `<button class="mn-row" data-dm="${esc(u.id)}">${av(u, 30)}<span class="mn-b"><b>${esc(u.name || u.email || 'Someone')}</b><small>Start a chat</small></span>${I.chev}</button>`).join('')}</div>` : ''}
       <button class="mn-row" data-invite="1"><span class="mn-ic mn-inv">${I.link}</span><span class="mn-b"><b>Invite someone</b><small>Get a link for a friend to join you</small></span>${I.chev}</button>
       ${ui.invite ? `<div class="mn-invite">${inviteHTML()}</div>` : ''}
-      <div class="mn-k mn-sep">Bring in your other chats</div>
+      ${ui.canBridge ? `<div class="mn-k mn-sep">Bring in your other chats</div>
       <button class="mn-row" data-link="whatsapp"><span class="mn-ic net-bg-whatsapp">${netGlyph('whatsapp', 15)}</span><span class="mn-b"><b>${wa.st === 'linked' ? 'WhatsApp' : 'Connect WhatsApp'}</b><small>${wa.st === 'linked' ? `Connected${wa.account ? ` · ${esc(wa.account)}` : ''}` : wa.st === 'linking' ? 'Waiting for your phone' : prefersPhone() ? 'Link with your phone number' : 'Scan a code, or use your number'}</small></span>${wa.st === 'linked' ? `<span class="mn-ok">${I.check}</span>` : I.chev}</button>
-      <button class="mn-row" ${sl.st === 'linked' ? '' : 'data-link="slack"'}><span class="mn-ic net-bg-slack">${netGlyph('slack', 14)}</span><span class="mn-b"><b>${sl.st === 'linked' ? 'Slack' : 'Connect Slack'}</b><small>${sl.st === 'linked' ? 'Connected' : 'Your workspace DMs'}</small></span>${sl.st === 'linked' ? `<span class="mn-ok">${I.check}</span>` : I.chev}</button>
+      <button class="mn-row" ${sl.st === 'linked' ? '' : 'data-link="slack"'}><span class="mn-ic net-bg-slack">${netGlyph('slack', 14)}</span><span class="mn-b"><b>${sl.st === 'linked' ? 'Slack' : 'Connect Slack'}</b><small>${sl.st === 'linked' ? 'Connected' : 'Your workspace DMs'}</small></span>${sl.st === 'linked' ? `<span class="mn-ok">${I.check}</span>` : I.chev}</button>` : ''}
       <div class="mn-foot">${mark(HOST(), { state: 'sleeping', size: 13 })}<span>${esc(HOST_NAME())} can read your chats and send short messages for you.</span></div>`
   }
   function renderLink() {
@@ -487,6 +489,7 @@ export function mount(root, yap) {
       else if (!r?.qr) throw Object.assign(new Error(r?.message || 'not set up'), { code: r?.code || 'not_set_up' })
       else ui.link = { network, phase: 'qr', qr: r.qr, expiresAt: r.expiresAt }
     } catch (e) {
+      if (bridgeUnavailable(e)) { ui.canBridge = false; ui.link = null; renderLink(); renderMenu(); return }
       if (ui.link && opts.phone && e.code === 'bad_phone') return askPhone(network, opts.phone, e.message)
       if (ui.link) ui.link = { network, phase: 'error', error: e.message, code: e.code, phone: opts.phone }
     }
@@ -734,7 +737,12 @@ export function mount(root, yap) {
   renderAll(true)
   ui.firstPaint = false
   if (!S.chats.length) refreshContacts()
-  if (params.get('link')) startLink(params.get('link'), { phone: params.get('phone') || undefined, qr: params.get('qr') === '1' })
+  // Show the connect buttons only where the host has the bridge tool.
+  probeBridge((m, p) => yap.call(m, p)).then((ok) => {
+    ui.canBridge = ok
+    renderAll()
+    if (ok && params.get('link')) startLink(params.get('link'), { phone: params.get('phone') || undefined, qr: params.get('qr') === '1' })
+  })
   setInterval(() => {
     const settling = Object.values(S.assists).some((a) => settledAt[a.id] > 1 && Date.now() - settledAt[a.id] < 7500)
     if ((Object.keys(S.typing || {}).length || settling) && layout() !== 'compact') renderMsgs()
