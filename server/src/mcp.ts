@@ -213,7 +213,8 @@ function buildServer(ctx: Ctx, auth: AuthInfo | undefined) {
   app('yap_set_sees', 'set_sees', 'Let your AI see a chat, or not', z.object({ chat: z.string(), on: z.boolean() }), { idempotent: true })
   app('yap_react', 'react', 'React to a message', z.object({ chat: z.string(), msgId: z.string(), emoji: z.string().max(16) }), { openWorld: true })
   app('yap_mark_read', 'mark_read', 'Mark a chat read', z.object({ chat: z.string(), msgId: z.string().optional() }), { idempotent: true })
-  app('yap_bridge', 'bridge', 'Link or unlink WhatsApp or Slack', z.object({
+  // Not in the directory build: they reject unofficial bridges to other networks.
+  if (!ctx.cfg.listedBuild) app('yap_bridge', 'bridge', 'Link or unlink WhatsApp or Slack', z.object({
     op: z.enum(['status', 'link', 'unlink']), network: z.enum(['whatsapp', 'slack']).optional(),
   }), { destructive: true, openWorld: true })
 

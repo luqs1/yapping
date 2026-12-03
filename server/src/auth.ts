@@ -11,6 +11,7 @@ import type { Ctx } from './ctx'
 import { addToClaude, avatar, copyLine, page, platformOf } from './pages'
 import { type UserRow, contactSummaries, endSession, inviterByCode, publicDevice, publicUser, sessionUser, startSession, upsertUser } from './users'
 import { body, err, esc, json, redirect, safeNext, crossSite } from './util'
+import { reviewEnabled } from './review'
 
 // ---- helpers -------------------------------------------------------------
 
@@ -48,12 +49,14 @@ export function signinPage(ctx: Ctx, req: Request) {
   const leaving = url.searchParams.has('signedout')
   if (!leaving && sessionUser(ctx.db, req)) return redirect(next)
   const invite = inviteHeader(ctx, next)
-  if (!ctx.cfg.clerk) return page('Sign in', `${invite}<h1>Sign-in isn't set up</h1><p>This server has no Clerk keys yet.</p>`, { status: 503 })
+  const review = reviewEnabled(ctx) ? `<p class="muted" style="text-align:center;margin-top:24px"><a href="/review?next=${encodeURIComponent(next)}">App reviewer? Sign in with a password</a></p>` : ''
+  if (!ctx.cfg.clerk) return page('Sign in', `${invite}<h1>Sign-in isn't set up</h1><p>This server has no Clerk keys yet.</p>${review}`, { status: review ? 200 : 503 })
   return page('Sign in', `
     ${invite || `<h1>Sign in to yapping</h1>
     <p>Chat with the people you work with, right next to your AI.</p>`}
     <div id="clerk" style="margin-top:28px;min-height:420px"></div>
     <p class="err" id="e"></p>
+    ${review}
     ${clerkScripts(ctx)}`, {
     script: `
       const next = ${JSON.stringify(next)}
@@ -247,7 +250,9 @@ export async function removeDevice(ctx: Ctx, req: Request, deviceId: string) {
 // No Mac: use yapping from the Claude or ChatGPT app, on a phone or the web.
 export function phoneSetup(origin: string) {
   return `<div class="card" style="margin:0 0 28px"><b>No Mac? Use yapping in the Claude or ChatGPT app</b>
-    <p class="muted" style="margin:6px 0 4px">On claude.ai: Settings › Connectors › Add custom connector. In ChatGPT: Settings › Apps › Create. Paste this link, sign in, and it works on your phone too:</p>
+    <p class="muted" style="margin:6px 0 10px">Add it once and it works on your phone too.</p>
+    <a class="btn" href="/add">Add to Claude or ChatGPT</a>
+    <p class="muted" style="margin:10px 0 4px">Or paste this address yourself:</p>
     ${copyLine(`${origin}/mcp`)}
     <p class="muted" style="margin:8px 0 0">Then say “open my chats”. Without a Mac, your messages are kept on our server so the apps can reach them.</p></div>`
 }

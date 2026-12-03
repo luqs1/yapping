@@ -4,6 +4,7 @@
 import { privacyPage } from './privacy'
 import { termsPage } from './terms'
 import { addPage } from './add'
+import { reviewLogin, reviewPage } from './review'
 import { sessionUser } from './users'
 import { homePage } from './home'
 import { existsSync, statSync } from 'node:fs'
@@ -53,6 +54,7 @@ export function startServer(env: Record<string, string | undefined> = process.en
       '/account/devices/:id/remove': { POST: (req) => auth.removeDevice(ctx, req, req.params.id) },
       '/auth/clerk': { POST: r(auth.clerkExchange) },
       '/dev/login': { GET: r(auth.devLogin) },
+      '/review': { GET: r(reviewPage), POST: r(reviewLogin) },
 
       // Chats in the browser, for people with no Mac (a hosted node).
       '/chats': { GET: r(chats.chatsPage) },

@@ -22,6 +22,11 @@ export type Config = {
   // OpenAI's domain check for the plugin directory: the token it shows,
   // served at /.well-known/openai-apps-challenge.
   openaiChallenge?: string
+  // Directory reviewers' password sign-in (review.ts); off unless set.
+  reviewPassword?: string
+  // YAP_LISTED_BUILD=1: the build the directories review. Hides tools they
+  // reject (the WhatsApp bridge) from tools/list.
+  listedBuild: boolean
 }
 
 const SERVER_DIR = join(import.meta.dir, '..')
@@ -43,6 +48,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     rpcTimeoutMs: Number(env.YAP_RPC_TIMEOUT_MS || 20000),
     listings: { claude: env.YAP_CLAUDE_LISTING_URL || undefined, chatgpt: env.YAP_CHATGPT_LISTING_URL || undefined },
     openaiChallenge: env.OPENAI_APPS_CHALLENGE || undefined,
+    reviewPassword: env.YAP_REVIEW_PASSWORD || undefined,
+    listedBuild: env.YAP_LISTED_BUILD === '1',
     ...over,
   }
   return cfg
