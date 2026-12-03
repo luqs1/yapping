@@ -11,6 +11,7 @@ import type { Ctx } from './ctx'
 import { addToClaude, avatar, copyLine, page, platformOf } from './pages'
 import { type UserRow, contactSummaries, endSession, inviterByCode, publicDevice, publicUser, sessionUser, startSession, upsertUser } from './users'
 import { body, err, esc, json, redirect, safeNext, crossSite } from './util'
+import { reviewEnabled } from './review'
 
 // ---- helpers -------------------------------------------------------------
 
@@ -48,12 +49,14 @@ export function signinPage(ctx: Ctx, req: Request) {
   const leaving = url.searchParams.has('signedout')
   if (!leaving && sessionUser(ctx.db, req)) return redirect(next)
   const invite = inviteHeader(ctx, next)
-  if (!ctx.cfg.clerk) return page('Sign in', `${invite}<h1>Sign-in isn't set up</h1><p>This server has no Clerk keys yet.</p>`, { status: 503 })
+  const review = reviewEnabled(ctx) ? `<p class="muted" style="text-align:center;margin-top:24px"><a href="/review?next=${encodeURIComponent(next)}">App reviewer? Sign in with a password</a></p>` : ''
+  if (!ctx.cfg.clerk) return page('Sign in', `${invite}<h1>Sign-in isn't set up</h1><p>This server has no Clerk keys yet.</p>${review}`, { status: review ? 200 : 503 })
   return page('Sign in', `
     ${invite || `<h1>Sign in to yapping</h1>
     <p>Chat with the people you work with, right next to your AI.</p>`}
     <div id="clerk" style="margin-top:28px;min-height:420px"></div>
     <p class="err" id="e"></p>
+    ${review}
     ${clerkScripts(ctx)}`, {
     script: `
       const next = ${JSON.stringify(next)}
@@ -138,6 +141,33 @@ export function signout(ctx: Ctx, req: Request) {
 
 // ---- the account page ----------------------------------------------------
 
+// "Add a passkey": shown only when this browser can make one and the Clerk
+// instance has passkeys switched on (Dashboard › User & authentication ›
+// Passkeys; production needs Clerk Pro). If Clerk doesn't say, show it and
+// let createPasskey's own error explain. Google sign-in is untouched.
+const PASSKEY_JS = `
+  const box = document.getElementById('passkey'), note = document.getElementById('passkey-note'), btn = document.getElementById('add-passkey')
+  const on = Clerk.__internal_environment?.userSettings?.attributes?.passkey?.enabled
+  if (Clerk.user && window.PublicKeyCredential && on !== false) {
+    const have = Clerk.user.passkeys?.length || 0
+    if (have) { btn.textContent = 'Add another passkey'; note.textContent = 'You have ' + have + ' passkey' + (have > 1 ? 's' : '') + '. Add one for each device you use.' }
+    box.hidden = false
+    btn.onclick = async () => {
+      btn.disabled = true
+      try {
+        await Clerk.user.createPasskey()
+        btn.textContent = 'Passkey added'
+        note.textContent = 'Next time, choose “Use passkey” on the sign-in page.'
+      } catch (e) {
+        btn.disabled = false
+        const code = e?.errors?.[0]?.code || e?.name || ''
+        note.textContent = /NotAllowed|Abort|cancel/i.test(code) ? 'No passkey was added. Try again when you’re ready.'
+          : /not_allowed|disabled|feature/i.test(code) ? 'Passkeys aren’t switched on for yapping yet. Keep using Google.'
+          : (e?.errors?.[0]?.longMessage || 'That didn’t work. Please try again.')
+      }
+    }
+  }`
+
 // Where `yap open` points: the node's own page on the person's Mac, on the
 // node's default port (node/src/paths.ts DEFAULT_PORT). The server can't know
 // if it moved, so the page also says to run `yap open`.
@@ -179,6 +209,10 @@ export function accountPage(ctx: Ctx, req: Request) {
   const manage = ctx.cfg.clerk
     ? `<h1 style="font-size:18px">Signing in</h1>
     <p>Your email, phone, passkeys and connected accounts.</p>
+    <div id="passkey" hidden style="margin:0 0 12px">
+      <button type="button" id="add-passkey">Add a passkey</button>
+      <p class="muted" id="passkey-note" style="margin:8px 0 0">Sign in with Face ID, Touch ID or your phone next time. Google keeps working.</p>
+    </div>
     <button type="button" class="secondary" id="manage">Manage how you sign in</button>${clerkScripts(ctx)}`
     : ''
   return page('Your account', `
@@ -195,7 +229,7 @@ export function accountPage(ctx: Ctx, req: Request) {
     <form method="post" action="/account/invite" style="margin-bottom:28px"><button type="submit" class="secondary">Make an invite link</button></form>
     ${manage}
     <form method="post" action="/signout" style="margin-top:40px"><button class="link" type="submit">Sign out</button></form>`,
-    { platform: platformOf(req), ...(ctx.cfg.clerk ? { script: `window.addEventListener('load', async () => { ${CLERK_LOAD}; document.getElementById('manage').onclick = () => Clerk.openUserProfile() })` } : {}) })
+    { platform: platformOf(req), ...(ctx.cfg.clerk ? { script: `window.addEventListener('load', async () => { ${CLERK_LOAD}; document.getElementById('manage').onclick = () => Clerk.openUserProfile(); ${PASSKEY_JS} })` } : {}) })
 }
 
 export async function removeDevice(ctx: Ctx, req: Request, deviceId: string) {
@@ -216,7 +250,9 @@ export async function removeDevice(ctx: Ctx, req: Request, deviceId: string) {
 // No Mac: use yapping from the Claude or ChatGPT app, on a phone or the web.
 export function phoneSetup(origin: string) {
   return `<div class="card" style="margin:0 0 28px"><b>No Mac? Use yapping in the Claude or ChatGPT app</b>
-    <p class="muted" style="margin:6px 0 4px">On claude.ai: Settings › Connectors › Add custom connector. In ChatGPT: Settings › Apps › Create. Paste this link, sign in, and it works on your phone too:</p>
+    <p class="muted" style="margin:6px 0 10px">Add it once and it works on your phone too.</p>
+    <a class="btn" href="/add">Add to Claude or ChatGPT</a>
+    <p class="muted" style="margin:10px 0 4px">Or paste this address yourself:</p>
     ${copyLine(`${origin}/mcp`)}
     <p class="muted" style="margin:8px 0 0">Then say “open my chats”. Without a Mac, your messages are kept on our server so the apps can reach them.</p></div>`
 }

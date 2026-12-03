@@ -89,7 +89,14 @@ function buildServer(ctx: Ctx, auth: AuthInfo | undefined) {
   const via = { client: clientName || undefined, harness }
 
   const server = new McpServer(
-    { name: 'yapping', title: 'yapping', version: VERSION, websiteUrl: ctx.cfg.origin },
+    {
+      name: 'yapping', title: 'yapping', version: VERSION, websiteUrl: ctx.cfg.origin,
+      description: 'A messenger inside your AI: chat with people, let your AI help in the chats you allow. Nothing is sent without you.',
+      icons: [
+        { src: `${ctx.cfg.origin}/static/icon-512.png`, mimeType: 'image/png', sizes: ['512x512'] },
+        { src: `${ctx.cfg.origin}/static/icon-192.png`, mimeType: 'image/png', sizes: ['192x192'] },
+      ],
+    },
     { instructions: INSTRUCTIONS },
   )
 
@@ -208,7 +215,8 @@ function buildServer(ctx: Ctx, auth: AuthInfo | undefined) {
   app('yap_set_sees', 'set_sees', 'Let your AI see a chat, or not', z.object({ chat: z.string(), on: z.boolean() }), { idempotent: true })
   app('yap_react', 'react', 'React to a message', z.object({ chat: z.string(), msgId: z.string(), emoji: z.string().max(16) }), { openWorld: true })
   app('yap_mark_read', 'mark_read', 'Mark a chat read', z.object({ chat: z.string(), msgId: z.string().optional() }), { idempotent: true })
-  app('yap_bridge', 'bridge', 'Link or unlink WhatsApp or Slack', z.object({
+  // Not in the directory build: they reject unofficial bridges to other networks.
+  if (!ctx.cfg.listedBuild) app('yap_bridge', 'bridge', 'Link or unlink WhatsApp or Slack', z.object({
     op: z.enum(['status', 'link', 'unlink']), network: z.enum(['whatsapp', 'slack']).optional(),
     // Link by phone number: returns an 8-character code to type into WhatsApp on that phone.
     phone: z.string().max(32).optional(),

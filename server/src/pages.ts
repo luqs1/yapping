@@ -103,7 +103,8 @@ export function addToClaude(origin: string, opts: { cls?: string; macOnly?: bool
     <b>Use yapping in the Claude or ChatGPT app.</b>
     <p style="margin:4px 0 4px">No Mac needed. Add this link once as a connector, sign in, then say “open my chats”.</p>
     ${copyLine(`${origin}/mcp`)}
-    <p class="muted" style="margin:10px 0 0"><b>Claude:</b> on claude.ai, Settings › Connectors › Add custom connector. It then shows up in the Claude app on your phone.<br><b>ChatGPT:</b> on chatgpt.com, Settings › Apps › Advanced › Developer mode › Create app.</p>
+    <a class="btn" href="/add" style="margin:10px 0 0">Add to Claude or ChatGPT</a>
+    <p class="muted" style="margin:8px 0 0">One button for Claude; step by step for ChatGPT, Claude Code and Codex.</p>
     <p class="muted" style="margin:12px 0 0">Without a Mac, your messages are kept on our server so the apps can reach them. On a Mac they stay on your Mac, end-to-end encrypted: <button type="button" class="link" data-copy="${esc(origin)}">copy this page's link</button> to set it up there.</p>
   </div>`
 }
