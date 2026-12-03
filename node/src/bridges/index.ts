@@ -7,6 +7,7 @@ import { whatsappBridge, type WhatsAppOptions } from './whatsapp'
 
 export type { Bridge, BridgeStatus, BridgedMessage, BridgedPerson, Network } from './types'
 export { WHATSAPP_WARNING } from './whatsapp'
+export { formatPairCode, normalisePhone } from './phone'
 
 export const NETWORKS: Network[] = ['whatsapp', 'slack']
 

@@ -1084,7 +1084,8 @@ export async function startNode(opts: NodeOpts) {
       try {
         if (op === 'status') return publicStatusWithNetwork(await b.status())
         if (op === 'link') {
-          const r = await b.link()
+          // `phone` pairs by phone number (an 8-character code) instead of a QR code.
+          const r = await b.link(p.phone ? { phone: String(p.phone) } : undefined)
           // The first time, and every time until it's linked: say what it risks.
           return { network, ...r, ...(r.status !== 'linked' && network === 'whatsapp' ? { warning: WHATSAPP_WARNING } : {}) }
         }

@@ -16,12 +16,14 @@
 import { existsSync, readFileSync } from 'node:fs'
 import type { Ctx } from './ctx'
 import { signinRedirect } from './auth'
+import { chatsBlocked } from './hosted-whatsapp'
 import { page } from './pages'
 import { sessionUser } from './users'
 import { crossSite, err, json } from './util'
 
-// Methods the page may not call: signing a hosted node in or out, bridges.
-const BLOCKED = new Set(['sign_in', 'bridge'])
+// Methods the page may not call: signing a hosted node in or out, and
+// bridges unless WhatsApp on hosted nodes is switched on (hosted-whatsapp.ts).
+const BLOCKED = chatsBlocked()
 const enc = new TextEncoder()
 
 const MANIFEST = JSON.stringify({

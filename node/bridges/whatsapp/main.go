@@ -9,6 +9,8 @@
 // Commands (node → sidecar, one JSON object per line on stdin):
 //
 //	{"id":1,"cmd":"link"}                       start pairing; QR codes follow as `qr` events
+//	{"id":1,"cmd":"link","phone":"+447700900000"}  pair by phone number instead: one `pair_code` event
+//	                                            follows; the person types it into WhatsApp on that phone
 //	{"id":2,"cmd":"status"}                     → {status, connected, account?}
 //	{"id":3,"cmd":"unlink"}                     log this device out and forget the session
 //	{"id":4,"cmd":"send","jid":"…","text":"…","replyTo":"…"}  → {msgId, ts}
@@ -22,6 +24,7 @@
 //
 //	ready      {version, linked}                         once, at start
 //	qr         {code, expiresAt}                         each time the code rotates (expiresAt in ms)
+//	pair_code  {code, phone, expiresAt}                  the 8-character code for "Link with phone number"
 //	connected  {account:{name, phone, jid}}              logged in and online
 //	disconnected {}                                      socket dropped (whatsmeow reconnects by itself)
 //	logged_out {reason}                                  the phone removed this device, or `unlink`
@@ -41,7 +44,9 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -57,7 +62,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const version = "0.1.0"
+const version = "0.2.0"
 
 // ── Output ────────────────────────────────────────────────────────────────
 
@@ -130,6 +135,9 @@ type sidecar struct {
 	linking bool
 	lastQR  obj
 	stopQR  context.CancelFunc
+	// Pairing by phone number: who we're pairing, and the code we got.
+	linkPhone string
+	lastCode  obj
 
 	namesMu    sync.Mutex
 	groupNames map[string]string
@@ -286,6 +294,7 @@ type command struct {
 	Text    string `json:"text"`
 	ReplyTo string `json:"replyTo"`
 	Limit   int    `json:"limit"`
+	Phone   string `json:"phone"`
 }
 
 func (s *sidecar) readCommands() {
@@ -359,19 +368,49 @@ func (s *sidecar) link(c command) {
 		reply(c.ID, obj{"status": "linked", "account": s.account()})
 		return
 	}
+	phone := ""
+	if c.Phone != "" {
+		p, err := normalisePhone(c.Phone)
+		if err != nil {
+			fail(c.ID, "bad_phone", err)
+			return
+		}
+		phone = p
+	}
 	s.mu.Lock()
-	if s.linking {
-		last := s.lastQR
+	if s.linking && s.linkPhone == phone {
+		last, code := s.lastQR, s.lastCode
 		s.mu.Unlock()
 		reply(c.ID, obj{"status": "linking"})
 		// Show the current code again to whoever just asked.
-		if last != nil {
+		if phone != "" && code != nil {
+			emit("pair_code", code)
+		} else if phone == "" && last != nil {
 			emit("qr", obj{"code": last["code"], "expiresAt": last["expiresAt"]})
 		}
 		return
 	}
+	if s.linking {
+		// Switching between QR and phone number (or to another number):
+		// drop the half-made link and start again on a fresh client.
+		stop := s.stopQR
+		s.mu.Unlock()
+		if stop != nil {
+			stop()
+		}
+		cli.Disconnect()
+		s.endLinking()
+		if err := s.newClient(); err != nil {
+			fail(c.ID, "reset_failed", err)
+			return
+		}
+		cli = s.cl()
+		s.mu.Lock()
+	}
 	s.linking = true
 	s.lastQR = nil
+	s.lastCode = nil
+	s.linkPhone = phone
 	s.mu.Unlock()
 
 	if cli.IsConnected() {
@@ -396,11 +435,22 @@ func (s *sidecar) link(c command) {
 	s.mu.Unlock()
 	reply(c.ID, obj{"status": "linking"})
 
+	connectedAt := time.Now()
 	go func() {
 		defer cancel()
+		asked := false
 		for item := range qrs {
 			switch item.Event {
 			case whatsmeow.QRChannelEventCode:
+				if phone != "" {
+					// The first QR event means the socket is ready: ask for a
+					// pairing code once, and never show the QR codes.
+					if !asked {
+						asked = true
+						go s.pairPhone(cli, phone, connectedAt)
+					}
+					continue
+				}
 				q := obj{"code": item.Code, "expiresAt": time.Now().Add(item.Timeout).UnixMilli()}
 				s.mu.Lock()
 				s.lastQR = q
@@ -411,7 +461,11 @@ func (s *sidecar) link(c command) {
 				return // `connected` follows from the Connected event
 			case whatsmeow.QRChannelTimeout.Event:
 				s.endLinking()
-				emit("error", obj{"code": "qr_timeout", "message": "Nobody scanned the code in time. Ask for a new one."})
+				msg := "Nobody scanned the code in time. Ask for a new one."
+				if phone != "" {
+					msg = "The code wasn't entered in time. Ask for a new one."
+				}
+				emit("error", obj{"code": "qr_timeout", "message": msg})
 				cli.Disconnect()
 				return
 			case whatsmeow.QRChannelEventError:
@@ -438,8 +492,84 @@ func (s *sidecar) endLinking() {
 	s.mu.Lock()
 	s.linking = false
 	s.lastQR = nil
+	s.lastCode = nil
+	s.linkPhone = ""
 	s.stopQR = nil
 	s.mu.Unlock()
+}
+
+// The login socket closes after the last QR code, about 160 seconds after
+// connecting, and a pairing code dies with it.
+const pairWindow = 160 * time.Second
+
+// pairPhone asks WhatsApp for the 8-character code the person types on their
+// phone (WhatsApp › Linked devices › Link a device › Link with phone number
+// instead). WhatsApp checks the display name: it must look like
+// "Browser (OS)" from a short list, so we fall back to one known to pass.
+func (s *sidecar) pairPhone(cli *whatsmeow.Client, phone string, connectedAt time.Time) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	code, err := cli.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, pairDisplayName())
+	if err != nil && strings.Contains(err.Error(), "400") && pairDisplayName() != fallbackDisplayName {
+		code, err = cli.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, fallbackDisplayName)
+	}
+	s.mu.Lock()
+	still := s.linking && s.linkPhone == phone && s.client == cli
+	s.mu.Unlock()
+	if !still {
+		return // the person switched to QR or unlinked meanwhile
+	}
+	if err != nil {
+		s.mu.Lock()
+		stop := s.stopQR
+		s.mu.Unlock()
+		if stop != nil {
+			stop()
+		}
+		s.endLinking()
+		emit("error", obj{"code": "pair_code_failed", "message": "WhatsApp wouldn't give a code for that number: " + err.Error()})
+		return
+	}
+	ev := obj{"code": code, "phone": "+" + phone, "expiresAt": connectedAt.Add(pairWindow).UnixMilli()}
+	s.mu.Lock()
+	s.lastCode = ev
+	s.mu.Unlock()
+	emit("pair_code", ev)
+}
+
+const fallbackDisplayName = "Chrome (Linux)"
+
+func pairDisplayName() string {
+	if v := os.Getenv("YAP_WA_PAIR_NAME"); v != "" {
+		return v
+	}
+	if runtime.GOOS == "darwin" {
+		return "Chrome (Mac OS)"
+	}
+	return fallbackDisplayName
+}
+
+// normalisePhone turns "+44 7700 900000", "0044…" or "447700900000" into the
+// digits WhatsApp wants: country code first, no plus, no leading zero.
+func normalisePhone(raw string) (string, error) {
+	t := strings.TrimSpace(raw)
+	if strings.HasPrefix(t, "00") {
+		t = t[2:]
+	}
+	var b strings.Builder
+	for _, r := range t {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	d := b.String()
+	switch {
+	case len(d) < 7 || len(d) > 15:
+		return "", errors.New("that doesn't look like a full phone number")
+	case strings.HasPrefix(d, "0"):
+		return "", errors.New("start with your country code, like +44")
+	}
+	return d, nil
 }
 
 func (s *sidecar) unlink(c command) {

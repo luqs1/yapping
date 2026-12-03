@@ -22,6 +22,7 @@ import { id, now, secret, sha256 } from './util'
 import { loadKeys, publicKeys } from '../../node/src/crypto'
 import { loadConfig, saveConfig } from '../../node/src/paths'
 import { startNode, type YapNode } from '../../node/src/node'
+import { hostedBridges } from './hosted-whatsapp'
 
 export const HOSTED_NAME = 'yapping cloud'
 const CONNECT_TIMEOUT_MS = 10_000
@@ -92,7 +93,7 @@ export class Hosted {
     if (!this.nodes.has(userId)) {
       const node = await startNode({
         home,
-        bridges: { whatsapp: false }, // bridges run on a person's own Mac only
+        bridges: hostedBridges(), // WhatsApp only with YAP_HOSTED_WHATSAPP=1 (hosted-whatsapp.ts); else on a person's own Mac only
         localFiles: false, // never read or write this server's disk for someone
         openUrl: () => {}, // never a browser here
         log: (...a) => { if (this.ctx.cfg.dev) console.log(`[hosted ${userId}]`, ...a) },

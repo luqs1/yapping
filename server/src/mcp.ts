@@ -208,6 +208,8 @@ function buildServer(ctx: Ctx, auth: AuthInfo | undefined) {
   app('yap_mark_read', 'mark_read', 'Mark a chat read', z.object({ chat: z.string(), msgId: z.string().optional() }), { idempotent: true })
   app('yap_bridge', 'bridge', 'Link or unlink WhatsApp or Slack', z.object({
     op: z.enum(['status', 'link', 'unlink']), network: z.enum(['whatsapp', 'slack']).optional(),
+    // Link by phone number: returns an 8-character code to type into WhatsApp on that phone.
+    phone: z.string().max(32).optional(),
   }), { destructive: true, openWorld: true })
 
   // The person's own sends and contacts, from the sidebar only. The model's

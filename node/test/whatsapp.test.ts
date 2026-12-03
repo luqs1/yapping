@@ -2,7 +2,7 @@
 // yap-wa's stdio protocol. No real WhatsApp anywhere.
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { WHATSAPP_WARNING } from '../src/bridges'
@@ -223,5 +223,36 @@ describe('unlinking', () => {
     await control('/emit', { type: 'logged_out', reason: 'logged_out' })
     const s = await until(async () => { const b = await wa(); return b.status === 'unlinked' && b }, 'logged out')
     expect(s).toMatchObject({ account: null, reason: 'logged_out' })
+  })
+})
+
+describe('linking by phone number (pairing code)', () => {
+  test('a number without its country code is refused before anything starts', async () => {
+    const before = commands().length
+    await expect(rpc('bridge', { op: 'link', network: 'whatsapp', phone: '07700 900000' })).rejects.toMatchObject({ code: 'bad_phone' })
+    await expect(rpc('bridge', { op: 'link', network: 'whatsapp', phone: '123' })).rejects.toMatchObject({ code: 'bad_phone' })
+    expect(commands().length).toBe(before)
+  })
+
+  test('phone number → 8-character code → typed on the phone → connected', async () => {
+    // The last test logged out from the "phone" side; the fake still has its session.
+    rmSync(join(waDir(), 'fake-session.json'), { force: true })
+    const r = await rpc('bridge', { op: 'link', network: 'whatsapp', phone: '+44 7700 900000' })
+    expect(r).toMatchObject({ status: 'linking', phone: '+447700900000', warning: WHATSAPP_WARNING })
+    expect(r.pairCode).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/)
+    expect(r.qr).toBeUndefined()
+    expect(r.expiresAt).toBeGreaterThan(Date.now() + 60_000)
+    // The sidecar got the number in international form.
+    expect(commands().slice(-1)[0]).toMatchObject({ cmd: 'link', phone: '+447700900000' })
+    // Asking again for the same number shows the same code; it doesn't ask WhatsApp again.
+    const n = commands().length
+    expect((await rpc('bridge', { op: 'link', network: 'whatsapp', phone: '0044 7700 900000' })).pairCode).toBe(r.pairCode)
+    expect(commands().length).toBe(n)
+    expect((await wa()).status).toBe('linking')
+
+    await control('/scan')
+    const s = await until(async () => { const b = await wa(); return b.status === 'linked' && b }, 'linked by code')
+    expect(s).toMatchObject({ account: '+447700900000', connected: true })
+    await rpc('bridge', { op: 'unlink', network: 'whatsapp' })
   })
 })

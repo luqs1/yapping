@@ -5,7 +5,7 @@
 // fake-pids, and takes orders from the test over a little HTTP server whose
 // port it writes to fake-port:
 //   POST /emit   {…event}   → written to stdout as is
-//   POST /scan              → the phone scanned the code: linked
+//   POST /scan              → the phone scanned the code (or typed the pairing code): linked
 //
 // FAKE_WA_SCAN_MS=n scans by itself n ms after the first QR code.
 
@@ -53,9 +53,11 @@ function handle(c: any) {
   switch (c.cmd) {
     case 'link':
       if (linked()) return reply(c.id, { status: 'linked', account: ACCOUNT })
+      if (c.phone && String(c.phone).replace(/\D/g, '').startsWith('0')) return out({ type: 'result', id: c.id, ok: false, code: 'bad_phone', error: 'start with your country code' })
       linking = true
       reply(c.id, { status: 'linking' })
-      out({ type: 'qr', code: `2@fake-code-${++n}`, expiresAt: Date.now() + 60_000 })
+      if (c.phone) out({ type: 'pair_code', code: `FAKE-${String(++n).padStart(4, '0')}`, phone: c.phone, expiresAt: Date.now() + 160_000 })
+      else out({ type: 'qr', code: `2@fake-code-${++n}`, expiresAt: Date.now() + 60_000 })
       if (process.env.FAKE_WA_SCAN_MS) setTimeout(scan, Number(process.env.FAKE_WA_SCAN_MS))
       return
     case 'status':

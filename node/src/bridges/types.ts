@@ -46,8 +46,10 @@ export interface Bridge {
   // The last known status, without asking the sidecar (for `state`).
   current?(): BridgeStatus
   // Start linking. Returns the raw QR payload the sidebar draws, or
-  // {status:'linked'} if it already is.
-  link(): Promise<{ qr?: string; expiresAt?: number; status?: string; account?: string | null; warning?: string }>
+  // {status:'linked'} if it already is. With `phone`, pairs by phone number
+  // instead: returns the 8-character `pairCode` the person types into
+  // WhatsApp on that phone (no second screen needed).
+  link(opts?: { phone?: string }): Promise<{ qr?: string; pairCode?: string; phone?: string; expiresAt?: number; status?: string; account?: string | null; warning?: string }>
   unlink(): Promise<void>
   // Send the owner's message into a bridged chat.
   send(chatId: string, text: string, opts?: { replyTo?: string }): Promise<{ id: string; ts: number }>

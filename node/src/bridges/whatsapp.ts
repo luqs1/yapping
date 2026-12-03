@@ -17,6 +17,7 @@ import type { Subprocess } from 'bun'
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { writePrivate } from '../paths'
+import { formatPairCode, normalisePhone } from './phone'
 import type { Bridge, BridgedMessage, BridgedPerson, BridgeStatus } from './types'
 
 export const WHATSAPP_WARNING =
@@ -77,7 +78,9 @@ export class WhatsAppBridge implements Bridge {
   private nextId = 1
   private pending = new Map<number, Pending>()
   private qr: { qr: string; expiresAt: number } | null = null
-  private qrWaiters = new Set<(r: { qr?: string; expiresAt?: number; error?: BridgeError; linked?: boolean }) => void>()
+  // Pairing by phone number: the code the person types on their phone.
+  private code: { pairCode: string; phone: string; expiresAt: number } | null = null
+  private qrWaiters = new Set<(r: { qr?: string; pairCode?: string; phone?: string; expiresAt?: number; error?: BridgeError; linked?: boolean }) => void>()
   private msgFns = new Set<(m: BridgedMessage) => void>()
   private statusFns = new Set<(s: BridgeStatus) => void>()
   private st: BridgeStatus
@@ -243,6 +246,9 @@ export class WhatsAppBridge implements Bridge {
     const p = this.proc
     if (!p) return
     this.proc = null
+    // Only what was asked of this sidecar fails: a new one may already be
+    // starting (someone relinking straight after a logout).
+    const mine = new Set(this.pending.keys())
     try { p.stdin.end() } catch {}
     const exited = await Promise.race([p.exited.then(() => true), Bun.sleep(1500).then(() => false)])
     if (!exited) {
@@ -251,6 +257,7 @@ export class WhatsAppBridge implements Bridge {
       if (!gone) p.kill('SIGKILL')
     }
     for (const [id, w] of this.pending) {
+      if (!mine.has(id)) continue
       clearTimeout(w.timer)
       w.reject(new BridgeError('bridge_stopped', 'The WhatsApp bridge stopped.'))
       this.pending.delete(id)
@@ -306,10 +313,19 @@ export class WhatsAppBridge implements Bridge {
         this.qrWaiters.clear()
         return
       }
+      case 'pair_code': {
+        this.code = { pairCode: formatPairCode(String(ev.code)), phone: String(ev.phone || ''), expiresAt: Number(ev.expiresAt) || Date.now() + 150_000 }
+        this.qr = null
+        if (this.st.status !== 'linked') this.setStatus({ status: 'linking', error: null })
+        for (const fn of this.qrWaiters) fn({ ...this.code })
+        this.qrWaiters.clear()
+        return
+      }
       case 'connected': {
         const a: Account = ev.account || {}
         this.writeAccount({ name: a.name || undefined, phone: a.phone, jid: a.jid })
         this.qr = null
+        this.code = null
         this.wait = this.backoff[0]
         this.setStatus({ status: 'linked', account: a.phone ?? null, accountName: a.name || null, connected: true, error: null })
         for (const fn of this.qrWaiters) fn({ linked: true })
@@ -332,8 +348,9 @@ export class WhatsAppBridge implements Bridge {
       case 'error': {
         const err = new BridgeError(String(ev.code || 'whatsapp_error'), String(ev.message || 'Something went wrong with WhatsApp.'))
         this.log(`whatsapp: ${err.code}: ${err.message}`)
-        if (this.st.status === 'linking' && (['qr_timeout', 'pair_failed', 'connect_failed', 'link_failed'].includes(err.code) || err.code.startsWith('err-'))) {
+        if (this.st.status === 'linking' && (['qr_timeout', 'pair_failed', 'pair_code_failed', 'connect_failed', 'link_failed'].includes(err.code) || err.code.startsWith('err-'))) {
           this.qr = null
+          this.code = null
           this.failLink(err)
           this.setStatus({ status: 'unlinked', error: { code: err.code, message: err.message } })
           if (!this.hasSession) {
@@ -400,7 +417,7 @@ export class WhatsAppBridge implements Bridge {
   }
 
   private waitForQr(ms: number) {
-    return new Promise<{ qr?: string; expiresAt?: number; error?: BridgeError; linked?: boolean }>((resolve) => {
+    return new Promise<{ qr?: string; pairCode?: string; phone?: string; expiresAt?: number; error?: BridgeError; linked?: boolean }>((resolve) => {
       const fn = (r: any) => { clearTimeout(t); resolve(r) }
       const t = setTimeout(() => { this.qrWaiters.delete(fn); resolve({ error: new BridgeError('timeout', "WhatsApp didn't send a code in time. Try again.") }) }, ms)
       this.qrWaiters.add(fn)
@@ -408,22 +425,32 @@ export class WhatsAppBridge implements Bridge {
   }
 
   // ── The Bridge contract ─────────────────────────────────────────────────
-  async link() {
+  async link(opts: { phone?: string } = {}) {
+    let phone: string | undefined
+    if (opts.phone != null && opts.phone !== '') {
+      const p = normalisePhone(opts.phone)
+      if (!p.ok) throw new BridgeError('bad_phone', p.message)
+      phone = p.display
+    }
     if (this.st.status === 'linked') {
       this.wanted = true
       this.ensureRunning()
       return { status: 'linked', account: this.st.account ?? null, accountName: this.st.accountName ?? null }
     }
     // A code that's still good can be shown again.
-    if (this.st.status === 'linking' && this.qr && this.qr.expiresAt - Date.now() > 3000 && this.proc) {
+    if (!phone && this.st.status === 'linking' && this.qr && this.qr.expiresAt - Date.now() > 3000 && this.proc) {
       return { status: 'linking', qr: this.qr.qr, expiresAt: this.qr.expiresAt, warning: WHATSAPP_WARNING }
     }
+    if (phone && this.st.status === 'linking' && this.code?.phone === phone && this.code.expiresAt - Date.now() > 10_000 && this.proc) {
+      return { status: 'linking', ...this.code, warning: WHATSAPP_WARNING }
+    }
+    this.code = null
     this.stopping = false
     this.wanted = true
     this.ensureRunning()
     const waiter = this.waitForQr(this.opts.linkTimeoutMs ?? 25_000)
     try {
-      const r = await this.request({ cmd: 'link' })
+      const r = await this.request({ cmd: 'link', ...(phone ? { phone } : {}) })
       if (r.status === 'linked') {
         this.failLink(new BridgeError('linked', 'already linked'))
         return { status: 'linked', account: r.account?.phone ?? this.st.account ?? null, accountName: r.account?.name ?? null }
@@ -435,8 +462,10 @@ export class WhatsAppBridge implements Bridge {
     }
     const got = await waiter
     if (got.linked) return { status: 'linked', account: this.st.account ?? null, accountName: this.st.accountName ?? null }
-    if (got.error || !got.qr) throw got.error || new BridgeError('no_code', "WhatsApp didn't send a code.")
-    return { status: 'linking', qr: got.qr, expiresAt: got.expiresAt, warning: WHATSAPP_WARNING }
+    if (got.error) throw got.error
+    if (phone && got.pairCode) return { status: 'linking', pairCode: got.pairCode, phone: got.phone || phone, expiresAt: got.expiresAt, warning: WHATSAPP_WARNING }
+    if (!phone && got.qr) return { status: 'linking', qr: got.qr, expiresAt: got.expiresAt, warning: WHATSAPP_WARNING }
+    throw new BridgeError('no_code', "WhatsApp didn't send a code.")
   }
 
   async unlink() {
@@ -447,6 +476,7 @@ export class WhatsAppBridge implements Bridge {
     await this.killProc()
     this.dropAccount()
     this.qr = null
+    this.code = null
     this.histCount.clear()
     this.setStatus({ status: 'unlinked', account: null, accountName: null, connected: false, reason: 'unlinked' }, this.st.status !== 'unlinked')
   }
