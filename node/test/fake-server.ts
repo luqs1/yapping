@@ -71,6 +71,12 @@ export function fakeServer() {
       if (!d) return json({ error: 'unauthorized' }, 401)
       if (p === '/api/me') return json({ user: users.get(d.userId), devices: [...devices.values()].filter((x) => x.userId === d.userId).map(pub) })
       if (p === '/api/contacts') return json([...users.values()].filter((u) => u.id !== d.userId).map((user) => ({ user, relationship: tiers.has(`${d.userId}>${user.id}`) ? { tier: tiers.get(`${d.userId}>${user.id}`) } : {} })))
+      const rel = p.match(/^\/api\/relationships\/([^/]+)$/)
+      if (req.method === 'PUT' && rel) {
+        const { tier } = await req.json()
+        tiers.set(`${d.userId}>${decodeURIComponent(rel[1])}`, tier)
+        return json({ tier })
+      }
       if (p === '/api/groups') return json(groups.filter((g) => g.members.includes(d.userId)).map((g) => ({ id: g.chat.slice(4), url: '', ...g })))
       const m = p.match(/^\/api\/users\/([^/]+)\/devices$/)
       if (m) return json([...devices.values()].filter((x) => x.userId === decodeURIComponent(m[1])).map(pub))

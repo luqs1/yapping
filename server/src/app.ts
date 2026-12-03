@@ -83,6 +83,8 @@ export function startServer(env: Record<string, string | undefined> = process.en
       '/api/groups': { GET: r(groups.apiGroups), POST: r(groups.apiCreateGroup) },
       '/api/groups/:code/join': { POST: (req) => groups.apiJoinGroup(ctx, req, req.params.code) },
       '/api/groups/:id/leave': { POST: (req) => groups.apiLeaveGroup(ctx, req, req.params.id) },
+      '/api/groups/:id/reset': { POST: (req) => groups.apiResetLink(ctx, req, req.params.id) },
+      '/g/:code/reset': { POST: (req) => groups.resetLinkPost(ctx, req, req.params.code) },
       '/g/:code': { GET: (req) => groups.groupPage(ctx, req, req.params.code), POST: (req) => groups.groupPagePost(ctx, req, req.params.code) },
       '/groups/new': { GET: r(groups.newGroupPage), POST: r(groups.newGroupPost) },
 

@@ -106,6 +106,13 @@ describe('the node enforces tiers', () => {
     expect((await alice.rpc('inbox')).chats.find((c: any) => c.chat === ab).tier).toBe('acquaintance')
   })
 
+  test('set_tier: the person picks a tier from the sidebar; it is saved on the server', async () => {
+    expect(await alice.rpc('set_tier', { user: CAROL.id, tier: 'close' })).toEqual({ user: CAROL.id, tier: 'close' })
+    expect((await alice.rpc('contacts')).find((u: any) => u.id === CAROL.id).tier).toBe('close')
+    await expect(alice.rpc('set_tier', { user: CAROL.id, tier: 'bestie' })).rejects.toMatchObject({ code: 'bad_request' })
+    await expect(alice.rpc('set_tier', { user: 'nobody', tier: 'team' })).rejects.toMatchObject({ code: 'bad_request' })
+  })
+
   test('an acquaintance\'s agent only gets answers, short, and no files', async () => {
     await expect(alice.rpc('agent_send', { chat: ab, text: 'Alice is building a CRM; here is her roadmap…' })).rejects.toMatchObject({ code: 'tier_unprompted' })
     // Bob's agent asks (Bob's tier for Alice is the default, team).

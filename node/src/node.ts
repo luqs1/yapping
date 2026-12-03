@@ -1101,6 +1101,17 @@ export async function startNode(opts: NodeOpts) {
       return store.users().filter((u) => u.id !== myId).map((u) => (u.bridge ? u : { ...u, tier: policy.tierOf(u.id) }))
     },
 
+    // The owner's tier for a contact (policy.ts): private, saved on the server.
+    async set_tier(p) {
+      needMe()
+      const userId = String(p.user ?? p.userId ?? '')
+      if (!store.user(userId) || store.user(userId)?.bridge) throw new RpcError('bad_request', 'Which contact? Pass `user`.')
+      if (!policy.TIERS.includes(p.tier)) throw new RpcError('bad_request', `tier: one of ${policy.TIERS.join(', ')}`)
+      const r = await api().setTier(userId, String(p.tier))
+      policy.setTier(userId, r.tier)
+      return { user: userId, tier: r.tier }
+    },
+
     async invite() {
       needMe()
       return api().invite()

@@ -111,6 +111,31 @@ describe('groups', () => {
     expect(await tierFor(lee, kim)).toBe('group')
   })
 
+  test('the owner can reset the link: the old one stops working, members stay', async () => {
+    const owner = await login(base, 'nia@example.com', { name: 'Nia' })
+    const other = await login(base, 'oli@example.com', { name: 'Oli' })
+    const g = (await (await api('/api/groups', owner, { method: 'POST', body: JSON.stringify({ title: 'Leaky' }) })).json()) as any
+    const oldCode = g.url.split('/g/')[1]
+    await api(`/api/groups/${oldCode}/join`, other, { method: 'POST' })
+    expect((await api(`/api/groups/${g.id}/reset`, other, { method: 'POST' })).status).toBe(403)
+    const r = (await (await api(`/api/groups/${g.id}/reset`, owner, { method: 'POST' })).json()) as any
+    expect(r.url).not.toBe(g.url)
+    expect(r.members).toEqual([owner.user.id, other.user.id])
+    const late = await login(base, 'pat@example.com', { name: 'Pat' })
+    expect((await api(`/api/groups/${oldCode}/join`, late, { method: 'POST' })).status).toBe(404)
+    expect((await api(`/api/groups/${r.url.split('/g/')[1]}/join`, late, { method: 'POST' })).status).toBe(200)
+
+    // The share page: the owner gets a Reset link button that makes a new link.
+    const newCode = r.url.split('/g/')[1]
+    const share = await (await fetch(`${base}/g/${newCode}`, { headers: { cookie: owner.cookie } })).text()
+    expect(share).toContain(`action="/g/${newCode}/reset"`)
+    expect(await (await fetch(`${base}/g/${newCode}?share=1`, { headers: { cookie: other.cookie } })).text()).not.toContain('Reset link')
+    const post = await fetch(`${base}/g/${newCode}/reset`, { method: 'POST', headers: { cookie: owner.cookie, origin: base }, redirect: 'manual' })
+    expect(post.status).toBe(302)
+    expect(post.headers.get('location')).toMatch(/^\/g\/[^/?]+\?share=1$/)
+    expect(post.headers.get('location')).not.toContain(newCode)
+  })
+
   test('/groups/new makes a group and shows the WhatsApp share page', async () => {
     const me = await login(base, 'mo@example.com', { name: 'Mo' })
     expect(await (await fetch(`${base}/groups/new`, { headers: { cookie: me.cookie } })).text()).toContain('Make the link')

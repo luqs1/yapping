@@ -4,8 +4,10 @@
 //   GET  /api/groups                 [{id, chat, title, url, owner, members:[userId]}]  yours
 //   POST /api/groups/:code/join      → the group    (a node or a signed-in browser)
 //   POST /api/groups/:id/leave       → {ok}
+//   POST /api/groups/:id/reset       → the group with a new link; the old one stops working (owner only)
 //   GET  /g/:code                    the page behind the link: who's in it, "Continue with Google", Join
 //   POST /g/:code                    join, then on to the group chat
+//   POST /g/:code/reset              the owner's "Reset link" button
 //   GET  /groups/new, POST /groups/new   make a group and get its link (with "Send on WhatsApp")
 //
 // Joining makes you a contact of everyone already in it, at the `group` tier
@@ -103,6 +105,30 @@ export function apiLeaveGroup(ctx: Ctx, req: Request, gid: string) {
   return json({ ok: true })
 }
 
+// A new link for the group; the old one stops working. Members stay.
+export function resetLink(ctx: Ctx, g: GroupRow): GroupRow {
+  const code = id(9)
+  ctx.db.query('UPDATE groups SET code = ? WHERE id = ?').run(code, g.id)
+  return { ...g, code }
+}
+
+export function apiResetLink(ctx: Ctx, req: Request, gid: string) {
+  const c = apiCaller(ctx.cfg, ctx.db, req)
+  if (!c) return unauthorized()
+  const g = byId(ctx, gid)
+  if (!g || g.owner_id !== c.user.id) return err(403, 'not_owner', 'Only whoever made the group can reset its link')
+  return json(shape(ctx, resetLink(ctx, g)))
+}
+
+export function resetLinkPost(ctx: Ctx, req: Request, code: string) {
+  const user = sessionUser(ctx.db, req)
+  if (!user) return redirect('/signin')
+  if (crossSite(req, ctx.cfg.origin)) return err(403, 'bad_origin')
+  const g = byCode(ctx, code)
+  if (!g || g.owner_id !== user.id) return page('Not yours', '<h1>Only whoever made the group can reset its link</h1>', { status: 403 })
+  return redirect(`/g/${resetLink(ctx, g).code}?share=1`)
+}
+
 // ---- pages ---------------------------------------------------------------
 
 const faces = (ctx: Ctx, g: GroupRow) => {
@@ -139,7 +165,7 @@ export function groupPage(ctx: Ctx, req: Request, code: string) {
       <p class="muted" style="margin-top:12px">${owner ? `${esc(owner.name)} made this group. ` : ''}You'll be in each other's contacts. You choose later how much your AI shares with each person.</p>`, { platform: platformOf(req) })
   }
   if (isMember(ctx, g.id, user.id)) {
-    if (new URL(req.url).searchParams.get('share') === '1' || user.id === g.owner_id) return sharePage(ctx, g)
+    if (new URL(req.url).searchParams.get('share') === '1' || user.id === g.owner_id) return sharePage(ctx, g, user.id === g.owner_id)
     return landing(ctx, user, g)
   }
   // Back from sign-in: join without a second tap. Only from our own pages
@@ -163,7 +189,7 @@ export function groupPagePost(ctx: Ctx, req: Request, code: string) {
 }
 
 // The link, ready for WhatsApp.
-function sharePage(ctx: Ctx, g: GroupRow) {
+function sharePage(ctx: Ctx, g: GroupRow, owner = false) {
   const url = groupUrl(ctx, g)
   const text = `I made a yapping group for us, so our AIs can share context and our chats stay short. Tap to join: ${url}`
   return page(g.title, `
@@ -173,7 +199,10 @@ function sharePage(ctx: Ctx, g: GroupRow) {
     <a class="btn" style="background:#25d366;border-color:#25d366;color:#0b2b17;margin-bottom:12px" href="https://wa.me/?text=${encodeURIComponent(text)}">Send on WhatsApp</a>
     <button type="button" class="secondary" onclick="navigator.clipboard.writeText(document.getElementById('u').textContent).then(()=>this.textContent='Copied')">Copy link</button>
     ${faces(ctx, g)}
-    <a class="btn secondary" href="/chats?chat=${esc(encodeURIComponent(groupChatId(g)))}" style="margin-top:12px">Open the group chat</a>`)
+    <a class="btn secondary" href="/chats?chat=${esc(encodeURIComponent(groupChatId(g)))}" style="margin-top:12px">Open the group chat</a>
+    ${owner ? `<form method="post" action="/g/${esc(g.code)}/reset" style="margin-top:28px" onsubmit="return confirm('Make a new link? This one stops working. Everyone already in the group stays.')">
+      <button type="submit" class="secondary">Reset link</button>
+      <p class="muted" style="margin-top:8px">If the link got shared somewhere it shouldn't have. People already in the group stay.</p></form>` : ''}`)
 }
 
 export function newGroupPage(ctx: Ctx, req: Request) {
