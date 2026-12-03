@@ -87,7 +87,14 @@ function buildServer(ctx: Ctx, auth: AuthInfo | undefined) {
   const via = { client: clientName || undefined, harness }
 
   const server = new McpServer(
-    { name: 'yapping', title: 'yapping', version: VERSION, websiteUrl: ctx.cfg.origin },
+    {
+      name: 'yapping', title: 'yapping', version: VERSION, websiteUrl: ctx.cfg.origin,
+      description: 'A messenger inside your AI: chat with people, let your AI help in the chats you allow. Nothing is sent without you.',
+      icons: [
+        { src: `${ctx.cfg.origin}/static/icon-512.png`, mimeType: 'image/png', sizes: ['512x512'] },
+        { src: `${ctx.cfg.origin}/static/icon-192.png`, mimeType: 'image/png', sizes: ['192x192'] },
+      ],
+    },
     { instructions: INSTRUCTIONS },
   )
 
