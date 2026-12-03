@@ -215,7 +215,11 @@ export function mount(root, yap) {
     const back = L === 'panel' ? `<button class="ib back" data-back="1" title="All chats">${I.back}</button>` : ''
     const full = L === 'panel' && ui.expanded && yap.supports('fullscreen') ? `<button class="ib" data-fullscreen="1" title="Open full screen">${I.expand}</button>` : ''
     $('.ch').innerHTML = `${back}
-      <div class="ch-who">${chatAv(c, 34)}<span class="ch-t"><span class="ch-n"><b>${esc(c.kind === 'group' ? c.title : title(c))}</b>${chip(net(c))}</span><small>${presence(c)}</small></span></div>
+      ${(() => {
+        const inner = `${chatAv(c, 34)}<span class="ch-t"><span class="ch-n"><b>${esc(c.kind === 'group' ? c.title : title(c))}</b>${chip(net(c))}</span><small>${presence(c)}</small></span>`
+        const o = c.kind === 'dm' && !net(c) && !c.draft ? other(c) : null
+        return o?.id && yap.supports('tiers') ? `<button class="ch-who ch-who-b" data-person="${esc(o.id)}" title="About ${esc(o.name || 'them')}">${inner}</button>` : `<div class="ch-who">${inner}</div>`
+      })()}
       ${full}`
   }
 
@@ -415,6 +419,7 @@ export function mount(root, yap) {
     el.hidden = !L
     $('.scrim').classList.toggle('open', !!L || $('.sheet').classList.contains('open'))
     if (!L) { el.innerHTML = ''; return }
+    if (L.person) { el.innerHTML = personHTML(L); return }
     const n = L.network
     const nm = netName(n)
     let body = ''
@@ -438,6 +443,45 @@ export function mount(root, yap) {
       ${n === 'whatsapp' && (L.phase === 'qr' || L.phase === 'loading') ? `<p class="lk-warn">${I.warn}<span>yapping links as an unofficial WhatsApp client. WhatsApp’s terms don’t allow that, and accounts can be banned.</span></p>` : ''}
     </div>`
   }
+  // A person's card: who they are, and what your AI shares with theirs (a
+  // private tier, docs/launch/relationships-and-groups.md).
+  const TIER_COPY = [
+    ['close', 'Close', 'Shares freely: what you’re working on, when you’re free, files.'],
+    ['team', 'Team', 'Shares work context and files. Nothing personal without asking you.'],
+    ['group', 'Group', 'Shares only what you’ve already said in the group. Asks you first.'],
+    ['acquaintance', 'Acquaintance', 'Only answers their AI, briefly. Never starts a conversation.'],
+  ]
+  function personHTML(L) {
+    const u = S.users[L.person] || { id: L.person, name: 'Someone' }
+    const first = esc(String(u.name || 'them').split(/\s+/)[0])
+    return `<div class="lk" role="dialog" aria-label="About ${esc(u.name || 'them')}">
+      <div class="lk-head">${av(u, 34)}<b>${esc(u.name || 'Someone')}${u.email ? `<small class="pc-mail">${esc(u.email)}</small>` : ''}</b><button class="ib" data-close-link="1" title="Close">${I.close}</button></div>
+      <p class="pc-k">What your AI shares with ${first}’s AI</p>
+      <div class="pc-tiers" role="radiogroup">${TIER_COPY.map(([t, name, line]) => `<button class="pc-t ${L.tier === t ? 'on' : ''}" role="radio" aria-checked="${L.tier === t}" data-tier="${t}" ${L.saving ? 'disabled' : ''}><b>${name}</b><small>${line}</small></button>`).join('')}</div>
+      ${L.error ? `<p class="pc-err">${esc(L.error)}</p>` : ''}
+      <p class="pc-note">Only you see this. ${first} never sees which one you picked.</p>
+    </div>`
+  }
+  async function openPerson(userId) {
+    ui.link = { person: userId, tier: null }
+    renderLink()
+    try {
+      const list = await yap.call('contacts')
+      const me = (list || []).find((x) => x.id === userId)
+      if (ui.link?.person === userId) { ui.link = { ...ui.link, tier: me?.tier || 'team' }; renderLink() }
+    } catch (e) { if (ui.link?.person === userId) { ui.link = { ...ui.link, error: e.message }; renderLink() } }
+  }
+  async function setTier(tier) {
+    const L = ui.link
+    if (!L?.person || L.saving) return
+    const was = L.tier
+    ui.link = { ...L, tier, saving: true, error: null }
+    renderLink()
+    try { await yap.call('set_tier', { user: L.person, tier }); if (ui.link?.person === L.person) ui.link = { ...ui.link, saving: false } }
+    catch (e) { if (ui.link?.person === L.person) ui.link = { ...ui.link, tier: was, saving: false, error: e.message || 'Couldn’t save that.' } }
+    renderLink()
+  }
+
   let linkPoll
   async function startLink(network) {
     ui.menu = false
@@ -540,9 +584,14 @@ export function mount(root, yap) {
 
   // ───────────── events from the backend ─────────────
   let readTimer
+  // ?chat= names a chat that may not be here yet (a group just joined, its
+  // chat still on its way from the server): open it when it shows up.
+  let wanted = params.get('chat') && !chat(params.get('chat')) ? params.get('chat') : null
+  if (wanted) setTimeout(() => { wanted = null }, 20_000)
   yap.subscribe((state, ev) => {
     S = state
     if (!ev) return
+    if (wanted && chat(wanted)) { const id = wanted; wanted = null; open(id, { expand: false }); return }
     if (ev.type === 'snapshot') return renderAll()
     if (ev.type === 'message' && ev.message.chatId === ui.cur && ev.message.from !== ME() && chatOpen(ui.cur)) {
       clearTimeout(readTimer)
@@ -777,6 +826,8 @@ export function mount(root, yap) {
     if (d.menu) { ui.menu = !ui.menu; if (ui.menu) refreshContacts(); return renderMenu() }
     if (d.search) { ui.searching = !ui.searching; if (ui.searching) refreshContacts(); renderList(); if (ui.searching) $('.l-search').focus(); else { ui.query = ''; $('.l-search').value = ''; renderList() } return }
     if (d.link) return startLink(d.link)
+    if (d.person) return openPerson(d.person)
+    if (d.tier) return setTier(d.tier)
     if (d.closeLink) { clearInterval(linkPoll); ui.link = null; return renderLink() }
     if (d.url) { e.preventDefault(); return yap.openLink ? yap.openLink(d.url) : window.open(d.url, '_blank', 'noopener') }
   })
