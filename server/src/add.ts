@@ -142,40 +142,40 @@ function codexPanel(mcp: string) {
 
 const CSS = `<style>
   main{max-width:520px}
-  h1{font-size:28px;letter-spacing:-.02em;margin-bottom:6px}
-  .sub{color:#666;margin:0 0 22px}
-  .tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 26px;padding:4px;border-radius:14px;background:#f4f4f2}
-  .tabs a{flex:1 1 auto;text-align:center;padding:9px 12px;border-radius:10px;color:#555;text-decoration:none;font-size:14px;font-weight:550;white-space:nowrap}
-  .tabs a[aria-current=page]{background:#fff;color:#111;box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 1px rgba(0,0,0,.04)}
-  .tabs a:focus-visible{outline:2px solid #111;outline-offset:1px}
+  h1{font-size:40px;margin-bottom:6px}
+  .sub{color:var(--mute);margin:0 0 22px}
+  .tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 26px;padding:4px;border-radius:14px;background:var(--line2);border:1px solid var(--line2)}
+  .tabs a{flex:1 1 auto;text-align:center;padding:9px 12px;border-radius:10px;color:var(--ink2);text-decoration:none;font-size:14px;font-weight:600;white-space:nowrap}
+  .tabs a[aria-current=page]{background:var(--paper);color:var(--ink);box-shadow:0 1px 2px rgba(13,37,49,.1),0 0 0 1px var(--line2)}
+  .tabs a:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
   .panel[hidden]{display:none}
-  .lead{color:#333;margin:0 0 16px}
-  .btn.big{height:58px;font-size:17px;border-radius:14px}
+  .lead{color:var(--ink2);margin:0 0 16px}
+  .btn.big{height:58px;font-size:17px}
   .steps{list-style:none;padding:0;margin:22px 0 8px;counter-reset:s}
-  .steps li{counter-increment:s;position:relative;padding:14px 0 14px 40px;border-top:1px solid #f0f0f0}
+  .steps li{counter-increment:s;position:relative;padding:14px 0 14px 40px;border-top:1px solid var(--line2)}
   .steps li:first-child{border-top:0}
-  .steps li:before{content:counter(s);position:absolute;left:0;top:13px;width:26px;height:26px;border-radius:50%;background:#111;color:#fff;font-size:13px;font-weight:600;display:grid;place-items:center}
-  .steps .t{color:#222}
-  .ui{margin:10px 0 0;padding:12px;border:1px solid #ececec;border-radius:12px;background:linear-gradient(#fcfcfb,#f7f7f5);font-size:13px;color:#555;display:grid;gap:8px}
-  .ui .f{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid #e6e6e6;border-radius:8px;padding:6px 10px;min-width:0}
-  .ui .f span{color:#999;width:40px;flex:none}
-  .ui .f b{font-weight:500;color:#222;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .steps li:before{content:counter(s);position:absolute;left:0;top:13px;width:26px;height:26px;border-radius:50%;background:var(--btn);color:var(--btn-ink);font:italic 17px/1 var(--serif);display:grid;place-items:center}
+  .steps .t{color:var(--ink)}
+  .ui{margin:10px 0 0;padding:12px;border:1px solid var(--line2);border-radius:14px;background:var(--paper);font-size:13px;color:var(--ink2);display:grid;gap:8px}
+  .ui .f{display:flex;gap:10px;align-items:center;background:var(--field);border:1px solid var(--line);border-radius:9px;padding:6px 10px;min-width:0}
+  .ui .f span{color:var(--mute);width:40px;flex:none}
+  .ui .f b{font-weight:500;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .ui .end{display:flex;justify-content:flex-end}
   .ui .row2{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-  .ui i,.crumbs i{font-style:normal;color:#aaa}
-  .k{display:inline-block;padding:4px 10px;border-radius:8px;background:#fff;border:1px solid #e0e0e0;color:#333;font-weight:550;font-size:13px}
-  .k.hot{background:#111;border-color:#111;color:#fff;box-shadow:0 0 0 4px rgba(17,17,17,.08)}
+  .ui i,.crumbs i{font-style:normal;color:var(--mute)}
+  .k{display:inline-block;padding:4px 10px;border-radius:8px;background:var(--field);border:1px solid var(--line);color:var(--ink);font-weight:600;font-size:13px}
+  .k.hot{background:var(--btn);border-color:var(--btn);color:var(--btn-ink);box-shadow:0 0 0 4px var(--line2)}
   .crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0 4px}
-  .bubble{justify-self:end;background:#fff;border:1px solid #e6e6e6;border-radius:14px 14px 4px 14px;padding:7px 12px;color:#222}
-  .note{background:#fafaf8;border:1px solid #eee;border-radius:12px;padding:14px 16px;margin:20px 0 16px;font-size:14px;color:#444}
+  .bubble{justify-self:end;background:var(--field);border:1px solid var(--line);border-radius:14px 14px 4px 14px;padding:7px 12px;color:var(--ink)}
+  .note{background:var(--paper);border:1px solid var(--line2);border-radius:14px;padding:14px 16px;margin:20px 0 16px;font-size:14px;color:var(--ink2)}
   .note ul{margin:8px 0;padding-left:18px}
   .note li{margin:4px 0}
   .small{font-size:13px;margin:10px 0 0}
   .center{text-align:center}
   h3{font-size:15px;margin:26px 0 4px}
-  .foot{margin-top:36px;padding-top:16px;border-top:1px solid #eee;font-size:13px;color:#888;text-align:center}
-  .foot a{color:#666}
-  @media (max-width:520px){main{padding-top:40px}.mark{margin-bottom:28px}h1{font-size:24px}.tabs a{flex:1 1 30%;padding:9px 6px}}
+  .foot{margin-top:36px;padding-top:16px;border-top:1px solid var(--line);font-size:13px;color:var(--mute);text-align:center}
+  .foot a{color:var(--ink2)}
+  @media (max-width:520px){main{padding-top:40px}.mark{margin-bottom:28px}h1{font-size:32px}.tabs a{flex:1 1 30%;padding:9px 6px}}
 </style>`
 
 // Switch apps in place (no reload), keep ?app= in the address so it can be shared.

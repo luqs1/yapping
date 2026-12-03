@@ -1,48 +1,71 @@
 // The few pages people see in a browser: sign in, link a Mac, accept an
-// invite, allow a chat app, and their account. One plain look for all of
-// them, the same as the sidebar: system font, white page, black buttons.
+// invite, allow a chat app, and their account. One look for all of them,
+// the front page's (server/public/home.html): Instrument Serif headings,
+// Instrument Sans text, sea-green tokens, light and dark.
 // The copy is for anyone, not just developers.
 
 import { esc, html } from './util'
 
 const CSS = `
+:root{
+  --bg:#eef3f0;--bg2:#dce9e5;--paper:#fbfaf6;--field:#fff;--ink:#0d2531;--ink2:#3e5560;--mute:#6f848b;
+  --line:rgba(13,37,49,.12);--line2:rgba(13,37,49,.07);--accent:#3d7d78;--btn:#0d2531;--btn-ink:#fff;--btn-hover:#1b3a48;
+  --warn-bg:#fbf3dc;--warn-line:#eedca6;--warn-ink:#5c4400;--err:#b42318;--glow:rgba(255,255,255,.9);
+  --serif:"Instrument Serif",Georgia,serif;--sans:"Instrument Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0a2330;--bg2:#071922;--paper:#0f3644;--field:#0b2a37;--ink:#e7f4f0;--ink2:#a7c7c6;--mute:#86a9ae;
+  --line:rgba(191,230,220,.16);--line2:rgba(191,230,220,.09);--accent:#7fd8c6;--btn:#bfe6dc;--btn-ink:#0a2330;--btn-hover:#d6f1ea;
+  --warn-bg:rgba(243,201,105,.1);--warn-line:rgba(243,201,105,.3);--warn-ink:#f3d58f;--err:#ff8f7a;--glow:rgba(127,216,198,.08);
+  color-scheme:dark;
+}}
 *{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;background:#fff;color:#111;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
-main{max-width:400px;margin:0 auto;padding:72px 24px 48px}
-.mark{font-weight:700;letter-spacing:-.02em;font-size:20px;margin:0 0 40px}
-h1{font-size:24px;line-height:1.25;letter-spacing:-.01em;margin:0 0 8px;font-weight:650}
-p{margin:0 0 16px;color:#444}
-.muted{color:#777;font-size:14px}
+html{-webkit-text-size-adjust:100%;background:var(--bg2)}
+body{margin:0;min-height:100vh;background:radial-gradient(900px 420px at 80% -10%,var(--glow),transparent 70%),linear-gradient(180deg,var(--bg) 0%,var(--bg2) 100vh) no-repeat var(--bg2);color:var(--ink);font:16px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+main{max-width:420px;margin:0 auto;padding:44px 24px 64px}
+.mark{margin:0 0 48px;padding-bottom:18px;background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='12' viewBox='0 0 160 12'><path d='M0 6 C20 1 40 1 60 6 S100 11 120 6 S150 2 160 6' fill='none' stroke='%237fb5aa' stroke-width='1.4'/></svg>") left bottom/160px 12px repeat-x}
+.mark a{display:inline-flex;align-items:baseline;gap:9px;text-decoration:none;color:var(--ink);font:italic 30px/1 var(--serif);letter-spacing:-.01em}
+.mark a:after{content:"";width:9px;height:9px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 4px var(--line);transform:translateY(-3px)}
+h1{font:400 34px/1.08 var(--serif);letter-spacing:-.015em;margin:0 0 12px;text-wrap:balance}
+h2,h3{font-weight:600;letter-spacing:-.005em}
+p{margin:0 0 16px;color:var(--ink2);text-wrap:pretty}
+b,strong{color:var(--ink);font-weight:600}
+.muted{color:var(--mute);font-size:14px}
 form{margin:0}
 .stack>*+*{margin-top:12px}
-button,.btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;height:48px;padding:0 18px;border-radius:10px;border:1px solid #111;background:#111;color:#fff;font:inherit;font-weight:550;cursor:pointer;text-decoration:none}
-button:hover,.btn:hover{background:#333}
-button.secondary,.btn.secondary{background:#fff;color:#111;border-color:#d4d4d4}
-button.secondary:hover,.btn.secondary:hover{background:#f6f6f6}
-button.link{display:inline;width:auto;height:auto;padding:0;border:0;background:none;color:#111;text-decoration:underline;font-weight:400}
-input[type=email],input[type=text]{width:100%;height:48px;padding:0 14px;border:1px solid #d4d4d4;border-radius:10px;font:inherit;color:#111;background:#fff}
-input:focus{outline:2px solid #111;outline-offset:1px;border-color:#111}
-.or{display:flex;align-items:center;gap:12px;color:#999;font-size:13px;margin:20px 0}
-.or:before,.or:after{content:"";flex:1;height:1px;background:#eee}
-.code{font:600 28px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;text-align:center;padding:18px;border:1px solid #eee;border-radius:12px;margin:8px 0 24px}
-.card{border:1px solid #eee;border-radius:12px;padding:16px;margin:0 0 24px}
-.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid #f0f0f0}
+button,.btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;height:50px;padding:0 20px;border-radius:999px;border:1px solid var(--btn);background:var(--btn);color:var(--btn-ink);font:600 16px/1 var(--sans);cursor:pointer;text-decoration:none;box-shadow:0 10px 26px -14px rgba(13,37,49,.6);transition:background .15s,transform .15s}
+button:hover,.btn:hover{background:var(--btn-hover);transform:translateY(-1px)}
+button.secondary,.btn.secondary{background:transparent;color:var(--ink);border-color:var(--line);box-shadow:none}
+button.secondary:hover,.btn.secondary:hover{background:var(--line2)}
+button.link{display:inline;width:auto;height:auto;padding:0;border:0;background:none;color:var(--ink);text-decoration:underline;text-underline-offset:3px;font:inherit;box-shadow:none;transform:none}
+input[type=email],input[type=text],input:not([type]){width:100%;height:50px;padding:0 16px;border:1px solid var(--line);border-radius:14px;font:inherit;color:var(--ink);background:var(--field)}
+input:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.or{display:flex;align-items:center;gap:12px;color:var(--mute);font:500 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;margin:22px 0}
+.or:before,.or:after{content:"";flex:1;height:1px;background:var(--line)}
+.code{font:500 28px/1 var(--mono);letter-spacing:.08em;text-align:center;padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--paper);margin:8px 0 24px}
+.card{border:1px solid var(--line2);border-radius:18px;padding:18px;margin:0 0 24px;background:var(--paper);box-shadow:0 18px 40px -30px rgba(13,37,49,.45)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--line2)}
 .row:first-child{border-top:0}
 .who{display:flex;align-items:center;gap:12px;margin:0 0 24px}
-.av{width:40px;height:40px;border-radius:50%;background:#111;color:#fff;display:grid;place-items:center;font-weight:600;flex:none;overflow:hidden}
+.av{width:40px;height:40px;border-radius:50%;background:var(--accent);color:var(--paper);display:grid;place-items:center;font-weight:600;flex:none;overflow:hidden;border:2px solid var(--paper)}
 .av img{width:100%;height:100%;object-fit:cover}
-.warn{background:#fff8e6;border:1px solid #f3e1b5;border-radius:10px;padding:12px 14px;font-size:14px;color:#5c4400;margin:0 0 20px}
-.err{color:#b42318;font-size:14px;min-height:1px}
-pre{background:#f6f6f6;border-radius:10px;padding:12px 14px;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-all}
-a{color:#111}
-.cmd{display:flex;align-items:center;gap:8px;margin:8px 0 4px;border:1px solid #e6e6e6;border-radius:10px;padding:8px 8px 8px 12px;background:#fafafa}
-.cmd code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap;font:13px ui-monospace,SFMono-Regular,Menlo,monospace}
-.cmd .copy{width:auto;height:30px;padding:0 12px;font-size:13px;border-radius:8px;flex:none}
+.warn{background:var(--warn-bg);border:1px solid var(--warn-line);border-radius:14px;padding:12px 14px;font-size:14px;color:var(--warn-ink);margin:0 0 20px}
+.err{color:var(--err);font-size:14px;min-height:1px}
+pre{background:var(--paper);border:1px solid var(--line2);border-radius:14px;padding:12px 14px;font:13px/1.5 var(--mono);white-space:pre-wrap;word-break:break-all}
+code{font-family:var(--mono)}
+a{color:var(--ink);text-underline-offset:3px;text-decoration-color:var(--line)}
+a:hover{text-decoration-color:currentColor}
+.cmd{display:flex;align-items:center;gap:8px;margin:8px 0 4px;border:1px solid var(--line);border-radius:14px;padding:7px 7px 7px 14px;background:var(--paper)}
+.cmd code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap;font:12.5px var(--mono);color:var(--ink)}
+.cmd .copy{width:auto;height:32px;padding:0 14px;font-size:13px;flex:none}
 .not-mac{display:none}
 html[data-platform=other] .mac-only{display:none}
 html[data-platform=other] .not-mac{display:block}
 @media (hover:none) and (pointer:coarse){.mac-only{display:none!important}.not-mac{display:block!important}}
+@media (max-width:520px){main{padding:28px 20px 48px}.mark{margin-bottom:36px}h1{font-size:30px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
 `
 
 // Copy buttons ([data-copy]) work on every page.
@@ -66,8 +89,11 @@ export function page(title: string, content: string, opts: { script?: string; st
     `<!doctype html><html lang="en"${opts.platform ? ` data-platform="${opts.platform}"` : ''}><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
+<link rel="icon" href="/static/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <title>${esc(title)} · yapping</title><style>${CSS}</style></head>
-<body><main><div class="mark"><a href="/" style="text-decoration:none">yapping</a></div>${content}</main><script>${COPY_JS}${opts.script ? `\n${opts.script}` : ''}</script></body></html>`,
+<body><main><div class="mark"><a href="/" aria-label="yapping home">yapping</a></div>${content}</main><script>${COPY_JS}${opts.script ? `\n${opts.script}` : ''}</script></body></html>`,
     opts.status,
   )
 }
