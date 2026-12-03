@@ -24,18 +24,28 @@ unset.
 
 ## Environment
 
+Only these are read (`src/config.ts`, plus the two WhatsApp ones in
+`src/hosted-whatsapp.ts`). Some come from branches merged at launch, noted in
+the last column.
+
 | Variable | Default | |
 |---|---|---|
-| `YAP_ORIGIN` | `http://localhost:$PORT` | The public URL. Every absolute URL (OAuth issuer, MCP resource, links, passkey RP id and origin) comes from this, never from the request. Set it to `https://yap.luqmaan.dev` in production. |
+| `YAP_ORIGIN` | `http://localhost:$PORT` | The public URL, no trailing slash. Every absolute URL (OAuth issuer, MCP resource, links, sign-in redirects) comes from this, never from the request. `https://yap.luqmaan.dev` in production. |
 | `PORT` | `8787` | |
 | `HOST` | `127.0.0.1` | Loopback only: cloudflared fronts it. |
-| `YAP_DATA` | `/var/lib/yapping` (`server/.data` in dev) | `server.db` and `dl/` (binaries served at `/dl/*`). |
-| `YAP_DEV` | unset | `1` opens `/dev/login`, allows plain-http CIMD documents on loopback, logs MCP errors. Never in production. |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | unset | Google sign-in. The button is hidden when unset. Redirect URI: `$YAP_ORIGIN/auth/google/callback`. |
-| `RESEND_API_KEY` | unset | Email sign-in links. When unset, links go to stdout. |
-| `YAP_MAIL_FROM` | `yapping <hello@yap.luqmaan.dev>` | The sender, on a domain verified in Resend. |
+| `YAP_DATA` | `/var/lib/yapping` (`server/.data` in dev) | `server.db`, `blobs/` (encrypted files), `hosted/` (hosted nodes: their keys and messages) and `dl/` (served at `/dl/*`). |
+| `YAP_DEV` | unset | `1` opens `/dev/login?email=...` with no checks, allows plain-http CIMD documents on loopback, logs MCP errors. Never in production. |
+| `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | unset | Sign-in (Google, passkeys, whatever the Clerk app has on). Both are needed; without them nobody can sign in except via `YAP_DEV`. |
 | `YAP_UI_DIST` | `../ui/dist/sidebar.html` | The sidebar bundle served as `ui://yapping/sidebar`. Read on every request, so a rebuild needs no restart. A placeholder is served if it's missing. |
 | `YAP_RPC_TIMEOUT_MS` | `20000` | How long the gateway waits for a node. |
+| `YAP_HOSTED_WHATSAPP`, `YAP_WA_BIN` | unset | `YAP_HOSTED_WHATSAPP=1` plus a Linux build of the WhatsApp sidecar at `YAP_WA_BIN` lets hosted nodes link WhatsApp (by phone-number code). Their WhatsApp session keys and recent messages then live under `$YAP_DATA/hosted/`. Say so on /privacy before switching it on. (launch-whatsapp) |
+| `YAP_CLAUDE_LISTING_URL`, `YAP_CHATGPT_LISTING_URL` | unset | Directory listing pages, once they exist: `/add` sends people there instead of the manual steps. (launch-install) |
+| `OPENAI_APPS_CHALLENGE` | unset | The token OpenAI's directory shows, served at `/.well-known/openai-apps-challenge`. (launch-install) |
+| `YAP_REVIEW_PASSWORD` | unset | Turns on `/review`, a password sign-in for directory reviewers into one fixed demo account. 16 characters or more, or it counts as unset and every `/review` route 404s. (launch-install) |
+| `YAP_LISTED_BUILD` | unset | `1` for the build the directories review: hides tools they reject (the WhatsApp bridge) from `tools/list`. (launch-install) |
+
+Not read any more: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `RESEND_API_KEY`,
+`YAP_MAIL_FROM` (sign-in moved to Clerk).
 
 ## Deploy (hetzner-arm)
 

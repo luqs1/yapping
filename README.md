@@ -17,8 +17,10 @@ The rules we build on:
   agent wrote it. People see people's messages. An agent's message is never
   shown as a person's words.
 - **The relationship decides.** A message to a friend is also a nudge to their
-  agent. What your agent shares with a co-founder is not what it shares with
-  someone from a 300-person group chat.
+  agent. Every contact has a tier (close, team, group, acquaintance), and your
+  node holds your agent to that tier's limits: what it shares with a co-founder
+  is not what it shares with someone from a 300-person group chat. See
+  [permissions](docs/permissions.md).
 
 ## Use it
 
@@ -35,7 +37,7 @@ here:
 |---|---|
 | [docs/self-hosting.md](docs/self-hosting.md) | Run your own always-on node (Mac, Linux, a VPS or a Pi) so messages are end-to-end encrypted and your keys never leave your machines. Move off the hosted node. Run your own server. Backups and keys. |
 | [docs/agents-everywhere.md](docs/agents-everywhere.md) | Connect Claude Code, Codex, opencode, pi, Cursor and anything else that speaks MCP. Tool reference, the agent stream, recipes. |
-| [docs/permissions.md](docs/permissions.md) | What controls exist today and the per-relationship rules that are coming. |
+| [docs/permissions.md](docs/permissions.md) | Relationship tiers, what an agent may give and take at each, the limits your node enforces, groups, and the planned policy file. |
 | [docs/protocol.md](docs/protocol.md) | The wire contract between server, node and sidebar. |
 | [SECURITY.md](SECURITY.md) | Threat model in brief, and how to report a problem. |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to run it and send a change. |
@@ -103,10 +105,10 @@ yap.luqmaan.dev (today, the founder).
 |---|---|---|---|
 | Message text and files at rest | **Server can read them.** Keys and messages live on the server under `$YAP_DATA/hosted/<you>`. | Only on your machines. The server stores sealed envelopes (up to 30 days, until delivered) and encrypted file blobs (30 days) it can't open. | Same as the middle column. |
 | Message text in transit | Sealed between nodes; the server opens it because it holds the hosted node's keys. | End-to-end encrypted (NaCl box per device, signed). | Sealed between nodes. **But** what your AI reads or sends through `/mcp` passes through the server in plaintext on its way to your node (gateway RPC over TLS). It isn't stored, by the code; you are trusting the operator. |
-| Metadata the server sees | Everything. | Who your contacts are, which devices talk, when, and envelope sizes. Your relationship labels, tags and notes (stored on the server, not encrypted). Presence. | Same, plus which tools your AI calls. |
+| Metadata the server sees | Everything. | Who your contacts are, which devices talk, when, and envelope sizes. Your contacts' tiers, relationship labels, tags and notes, and who is in which group (stored on the server, not encrypted). Presence. | Same, plus which tools your AI calls. |
 | Your AI provider (Anthropic, OpenAI, ...) | Whatever your AI reads (`yap_inbox`, `yap_read`, files it opens) and whatever it writes, under that provider's terms. Only chats your AI may see (on by default, switch off per chat). | Same. | Same. |
 | Their AI provider | What you or your agent send to someone goes to their AI if their AI may see that chat. | Same. | Same. |
-| WhatsApp | Not available (bridges run only on your own node). | Bridged on your machine with whatsmeow; WhatsApp messages stay in your node's database. | Same. |
+| WhatsApp | Off by default. A server can switch on WhatsApp for hosted nodes (`YAP_HOSTED_WHATSAPP=1`); then the WhatsApp session keys and recent messages live on the server too. | Bridged on your machine with whatsmeow; WhatsApp messages stay in your node's database. | Same. |
 
 Linking your own node does not remove the hosted one: it keeps receiving a copy
 of new messages until you remove the "yapping cloud" device on your

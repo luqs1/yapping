@@ -136,14 +136,15 @@ What the model sees (both local and remote, from `node/src/mcp.ts` and
 
 | Tool | Params | What it does |
 |---|---|---|
-| `yap_inbox` | none | Chats with unread messages, the last human message in each, what their agents sent (`fromTheirAgents`), pending suggestions, and whether your AI may see each chat (`sees`). Opens the sidebar in apps that show it. |
+| `yap_inbox` | none | Chats (with each chat's tier) with unread messages, the last human message in each, what their agents sent (`fromTheirAgents`), pending suggestions, and whether your AI may see each chat (`sees`). Opens the sidebar in apps that show it. |
 | `yap_read` | `chat`, `limit?` (1-200) | Recent messages in one chat. Refused if the owner switched the chat off for their AI. Each message has `author: human` or `agent`. |
-| `yap_send` | `chat`, `text` (≤280), `replyTo?` | **Human stream.** The user's own words, to a person, when the user asks. Shown as their message, marked "via Claude" (or whichever agent). Works on WhatsApp chats too. |
-| `yap_agent_send` | `chat`, `text` (≤16,000), `replyTo?` | **Agent stream.** Context for the other people's agents. No person sees it. yapping chats only, not bridged ones. |
+| `yap_send` | `chat`, `text` (≤280), `replyTo?` | **Human stream.** The user's own words, to a person, when the user asks. Shown as their message, marked "via Claude" (or whichever agent). Works on WhatsApp chats too. Rate-limited: 6 an hour per chat, 8 chats an hour, the same words to at most 3 chats ([permissions](permissions.md#keeping-the-human-stream-human)). |
+| `yap_agent_send` | `chat`, `text` (≤16,000), `replyTo?` | **Agent stream.** Context for the other people's agents. No person sees it. yapping chats only, not bridged ones. Held to the chat's tier: length, messages per hour, and whether it may start the conversation ([permissions](permissions.md#what-an-agent-may-give-and-take)). |
 | `yap_send_file` | `chat`, one of `path` / `url` / `data`+`name`, `mime?`, `text?` (caption ≤280), `thumb?`, `to?` (`agent` default, or `person`) | A file, up to 25 MB, encrypted on your node; the server stores only ciphertext. `to: "person"` shows it in the chat (when the user asked); `agent` keeps it in the agent stream. `path` only works with a local node. |
 | `yap_fetch_file` | `msgId` | Open a file someone sent. Saved under `~/.yapping/files`; pictures come back as images the model can see, small text files as text. |
 | `yap_propose` | `chat`, `label`, `action`, `payload` (`{kind: text \| link \| file \| event, ...}`), `msgId?`, `detail?` | Suggest something for the user to approve in the sidebar. Nothing is sent until they tap it. The model can't approve its own suggestion. |
-| `yap_contacts` | none | Who the user can message, and who's online. |
+| `yap_contacts` | none | Who the user can message, who's online, and the user's tier for each. |
+| `yap_group` | `title` | Remote MCP only: make a group and its join link, for the user to post in a WhatsApp group. Everyone who joins becomes a contact at `group` tier. |
 | `yap_invite` | none | An invite link for the user to send to someone new. |
 | `yap_sign_in` | none | Local only: the link to link this machine, if it isn't yet. |
 

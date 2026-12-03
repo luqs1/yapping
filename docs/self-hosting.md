@@ -212,8 +212,9 @@ YAP_DEV=1 bun run src/index.ts        # http://localhost:8787, open sign-in, loc
 
 ### Settings
 
-These are the variables `server/src/config.ts` reads. Nothing else is read
-from the environment.
+These are the main ones. The full list, including WhatsApp on hosted nodes
+and the directory-review switches, is in
+[server/README.md](../server/README.md#environment).
 
 | Variable | Default | |
 |---|---|---|
@@ -225,9 +226,6 @@ from the environment.
 | `YAP_DEV` | unset | `1` opens `/dev/login?email=...` with **no checks**, allows plain-http OAuth client documents on loopback, logs MCP errors. Never on a public address. |
 | `YAP_UI_DIST` | `../ui/dist/sidebar.html` | The sidebar bundle. Build it with `cd ui && bun install && bun build.ts`. |
 | `YAP_RPC_TIMEOUT_MS` | `20000` | How long the `/mcp` gateway waits for a node. |
-
-(`server/README.md` and `server/deploy/env.example` still list Google and
-Resend variables from an earlier sign-in; the current code doesn't read them.)
 
 ### Sign-in
 
