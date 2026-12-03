@@ -167,6 +167,8 @@ export async function connectDemo({ onWaiting } = {}) {
       case 'approve': return ok(sim.handle(user, { t: 'approve', chatId: chatOf(p.id), assistId: p.id }))
       case 'dismiss': return ok(sim.handle(user, { t: 'dismiss', chatId: chatOf(p.id), assistId: p.id }))
       case 'bridge': {
+        // ?bridge=listed: the directory build, where yap_bridge isn't a tool.
+        if (params.get('bridge') === 'listed') unwrap({ error: { code: -32602, message: 'MCP error -32602: Unknown tool: yap_bridge' } })
         const net = p.network || 'whatsapp'
         if (p.op === 'status') return { network: net, ...bridges[net] }
         if (p.op === 'unlink') { bridgeEv(net, { status: 'unlinked', account: undefined }); return { ok: true } }
