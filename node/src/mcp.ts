@@ -234,6 +234,8 @@ export function createMcpServer(o: { call: Call; home: string; origin: string; h
   }, async (args: Record<string, unknown> = {}) => tool('fetch_file')({ ...args, inline: true }))
   app('yap_send_own', 'send', 'Send your own message', z.object({ chat: z.string(), text: z.string().min(1).max(10_000), replyTo: z.string().optional() }), { destructive: true, openWorld: true })
   app('yap_create_chat', 'create_chat', 'Start a chat', z.object({ members: z.array(z.string()).min(1), title: z.string().optional() }), {})
+  // Only the person picks a tier (from the sidebar); the model never can.
+  app('yap_set_tier', 'set_tier', 'Choose what your AI shares with someone', z.object({ user: z.string(), tier: z.enum(['close', 'team', 'group', 'acquaintance']) }), { idempotent: true })
   // Who the person can message, and invite links: safe for the model too
   // (same as the remote MCP). Neither widens what it can see.
   const modelToo = { ui: { ...ui, visibility: ['model', 'app'] }, 'openai/widgetAccessible': true }

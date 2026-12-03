@@ -10,7 +10,7 @@
 //                                    containerDimensions, styles, platform }
 //   yap.onHost(fn)                 host context changed
 //   yap.requestDisplayMode(mode)   → the mode the host actually set, or null
-//   yap.supports(feature)          'typing' | 'fullscreen'
+//   yap.supports(feature)          'typing' | 'fullscreen' | 'tiers'
 //
 // Pick: inside an MCP host → mcp-app; window.__YAP__ → local; else demo.
 //
@@ -227,7 +227,7 @@ export async function connectLocal(cfg, { onWaiting } = {}) {
     return es
   }
   listen()
-  const api = base('local', store, { call, supports: (f) => f === 'typing' })
+  const api = base('local', store, { call, supports: (f) => f === 'typing' || f === 'tiers' })
   api.host.agent = agentFrom(cfg.agent) || 'claude'
   return api
 }
@@ -301,7 +301,7 @@ export async function connectMcp({ timeout = 2500, onWaiting } = {}) {
       try { return (await app.requestDisplayMode({ mode })).mode } catch { return null }
     },
     openLink: (url) => app.openLink({ url }),
-    supports: (f) => f === 'fullscreen' && (app.getHostContext()?.availableDisplayModes || []).includes('fullscreen'),
+    supports: (f) => f === 'tiers' || (f === 'fullscreen' && (app.getHostContext()?.availableDisplayModes || []).includes('fullscreen')),
   })
   api.host.agent = agentFrom(params.get('agent')) || agentFrom(hostName) || agentFrom(app.getHostContext()?.userAgent) || 'claude'
   api.host.hostName = hostName
