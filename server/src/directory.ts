@@ -156,7 +156,7 @@ export function invitePage(ctx: Ctx, req: Request, code: string) {
   return page('Invite', `
     <div class="who">${avatar(inviter)}<div><b>${esc(inviter.name)}</b><div class="muted">${esc(inviter.email)}</div></div></div>
     <h1>${esc(inviter.name)} invited you to yapping</h1>
-    <p>${already ? 'You\'re already connected.' : 'Add each other, and you can chat right next to your AI.'}</p>
+    <p>${already ? 'You\'re already connected.' : 'Add each other: you text, your AIs share the details.'}</p>
     ${already ? '' : `<form method="post" action="/i/${esc(code)}" style="margin-top:24px"><button type="submit">Add ${esc(inviter.name.split(' ')[0])}</button></form>`}`)
 }
 

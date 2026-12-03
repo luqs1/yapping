@@ -53,7 +53,7 @@ export function signinPage(ctx: Ctx, req: Request) {
   if (!ctx.cfg.clerk) return page('Sign in', `${invite}<h1>Sign-in isn't set up</h1><p>This server has no Clerk keys yet.</p>${review}`, { status: review ? 200 : 503 })
   return page('Sign in', `
     ${invite || `<h1>Sign in to yapping</h1>
-    <p>Chat with the people you work with, right next to your AI.</p>`}
+    <p>Short messages between people. Your AI passes the rest.</p>`}
     <div id="clerk" style="margin-top:28px;min-height:420px"></div>
     <p class="err" id="e"></p>
     ${review}
