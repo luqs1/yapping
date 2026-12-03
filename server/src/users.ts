@@ -8,6 +8,7 @@
 import type { Config } from './config'
 import type { DB } from './db'
 import { DAY, cookie, id, now, parseCookies, secret, sha256 } from './util'
+import { DEFAULT_TIER, TIER_RANK, isTier, type Tier } from '../../node/src/policy'
 
 export type UserRow = {
   id: string; email: string; name: string; avatar: string | null
@@ -116,13 +117,23 @@ export const contactIds = (db: DB, owner: string) =>
   db.query<{ contact_id: string }, [string]>('SELECT contact_id FROM contacts WHERE owner_id = ?').all(owner).map((r) => r.contact_id)
 
 // Make two people each other's contacts. Returns true if it's new.
-export function connect(db: DB, a: string, b: string): boolean {
+// `tier` is how they met (node/src/policy.ts): set on a new contact, and
+// raised on an existing one unless its owner chose a tier themselves.
+export function connect(db: DB, a: string, b: string, tier: Tier = DEFAULT_TIER): boolean {
   if (a === b) return false
   const fresh = !isContact(db, a, b) || !isContact(db, b, a)
-  const ins = db.query('INSERT OR IGNORE INTO contacts (owner_id, contact_id, created_at) VALUES (?, ?, ?)')
-  db.transaction(() => { ins.run(a, b, now()); ins.run(b, a, now()) })()
+  const ins = db.query('INSERT OR IGNORE INTO contacts (owner_id, contact_id, tier, created_at) VALUES (?, ?, ?, ?)')
+  const raise = db.query<unknown, [string, string, string]>('UPDATE contacts SET tier = ? WHERE owner_id = ? AND contact_id = ? AND tier_auto = 1')
+  const lift = (o: string, c: string) => {
+    const cur = db.query<{ tier: string | null }, [string, string]>('SELECT tier FROM contacts WHERE owner_id = ? AND contact_id = ?').get(o, c)
+    if (cur && TIER_RANK[tier] > TIER_RANK[tierOf(cur.tier)]) raise.run(tier, o, c)
+  }
+  db.transaction(() => { ins.run(a, b, tier, now()); ins.run(b, a, tier, now()); lift(a, b); lift(b, a) })()
   return fresh
 }
+
+// Your tier for a contact; old rows (before tiers) were all direct invites.
+export const tierOf = (t: string | null | undefined): Tier => (isTier(t) ? t : DEFAULT_TIER)
 
 // Who made an invite, if the code is real and still good.
 export function inviterByCode(db: DB, code: string): UserRow | null {

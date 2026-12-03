@@ -59,6 +59,7 @@ export function serverApi(base: string, token?: string) {
     contacts: () => call<Contact[]>('GET', '/api/contacts'),
     devices: (userId: string) => call<ServerDevice[]>('GET', `/api/users/${encodeURIComponent(userId)}/devices`),
     invite: () => call<{ code: string; url: string }>('POST', '/api/invites'),
+    groups: () => call<{ id: string; chat: string; title: string; url: string; members: string[] }[]>('GET', '/api/groups'),
     acceptInvite: (code: string) => call<unknown>('POST', `/api/invites/${encodeURIComponent(code)}/accept`),
   }
 }

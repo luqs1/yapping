@@ -150,6 +150,9 @@ export class Hub {
     }
   }
 
+  // Anything else a person's nodes should hear about now (a group changed, a tier was set).
+  notify(userId: string, frame: unknown) { this.toUser(userId, frame) }
+
   // A device was removed: hang up on it.
   drop(deviceId: string) {
     this.sockets.get(deviceId)?.ws.close(4001, 'device removed')

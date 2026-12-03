@@ -18,6 +18,8 @@ export function fakeServer() {
   const rpcs = new Map<string, (r: any) => void>()
   const frames: string[] = [] // everything nodes sent us over the socket
   const logins: { user: User; manual: boolean }[] = [] // who the next `yap login`s sign in as
+  const tiers = new Map<string, string>() // `${owner}>${contact}` → tier (policy.ts); unset: the server's default
+  const groups: { chat: string; title: string; members: string[] }[] = []
   let n = 0
 
   const byToken = (req: Request) => {
@@ -68,7 +70,8 @@ export function fakeServer() {
       const d = byToken(req)
       if (!d) return json({ error: 'unauthorized' }, 401)
       if (p === '/api/me') return json({ user: users.get(d.userId), devices: [...devices.values()].filter((x) => x.userId === d.userId).map(pub) })
-      if (p === '/api/contacts') return json([...users.values()].filter((u) => u.id !== d.userId).map((user) => ({ user, relationship: {} })))
+      if (p === '/api/contacts') return json([...users.values()].filter((u) => u.id !== d.userId).map((user) => ({ user, relationship: tiers.has(`${d.userId}>${user.id}`) ? { tier: tiers.get(`${d.userId}>${user.id}`) } : {} })))
+      if (p === '/api/groups') return json(groups.filter((g) => g.members.includes(d.userId)).map((g) => ({ id: g.chat.slice(4), url: '', ...g })))
       const m = p.match(/^\/api\/users\/([^/]+)\/devices$/)
       if (m) return json([...devices.values()].filter((x) => x.userId === decodeURIComponent(m[1])).map(pub))
       if (req.method === 'POST' && p === '/api/invites') return json({ code: 'inv1', url: `${server.url}i/inv1` })
@@ -139,6 +142,21 @@ export function fakeServer() {
         rpcs.set(id, resolve)
         ws.send(JSON.stringify({ t: 'rpc', id, method, params, via: { client: 'test', harness: 'claude' } }))
       })
+    },
+    // A frame to every device of a user, as the server's hub.notify does.
+    push(userId: string, frame: unknown) {
+      for (const [id, ws] of sockets) if (devices.get(id)?.userId === userId) ws.send(JSON.stringify(frame))
+    },
+    // The owner's tier for a contact, as PUT /api/relationships would set it (and tell their nodes).
+    setTier(owner: string, contact: string, tier: string) {
+      tiers.set(`${owner}>${contact}`, tier)
+      this.push(owner, { t: 'relationship', userId: contact, tier })
+    },
+    // A server group (server/src/groups.ts): create or update, and tell every member.
+    setGroup(g: { chat: string; title: string; members: string[] }, also: string[] = []) {
+      const i = groups.findIndex((x) => x.chat === g.chat)
+      if (i >= 0) groups[i] = g; else groups.push(g)
+      for (const u of new Set([...g.members, ...also])) this.push(u, { t: 'group', group: { id: g.chat, title: g.title, members: g.members } })
     },
     stop: () => server.stop(true),
   }

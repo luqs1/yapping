@@ -1,10 +1,11 @@
 // The directory: who you are, who you know, and how to reach their Macs.
 //
 //   GET  /api/me                      {user, devices}
-//   GET  /api/contacts                [{user, relationship, online}]
+//   GET  /api/contacts                [{user, relationship: {tier, relation, tags, notes}, online}]
 //   GET  /api/suggestions             [{user}]  same Google Workspace domain, not yet contacts
 //   POST /api/contacts/:userId        add a suggested teammate (same domain only)
-//   PUT  /api/relationships/:userId   {relation?, tags?, notes?}  your private view
+//   PUT  /api/relationships/:userId   {tier?, relation?, tags?, notes?}  your private view
+//                                     tier: close | team | group | acquaintance (node/src/policy.ts)
 //   GET  /api/users/:id/devices       [{deviceId, boxPub, signPub, name, lastSeen}]  contacts only
 //   POST /api/invites                 {code, url}
 //   POST /api/invites/:code/accept    {user}  you and the inviter are now contacts
@@ -14,8 +15,9 @@ import type { Ctx } from './ctx'
 import { signinRedirect } from './auth'
 import { addToClaude, avatar, message, page, platformOf } from './pages'
 import {
-  type DeviceRow, type UserRow, apiCaller, connect, getUser, inviterByCode, isContact, publicDevice, publicUser, sessionUser,
+  type DeviceRow, type UserRow, apiCaller, connect, getUser, inviterByCode, isContact, publicDevice, publicUser, sessionUser, tierOf,
 } from './users'
+import { TIERS, isTier } from '../../node/src/policy'
 import { DAY, body, err, esc, id, json, now, crossSite } from './util'
 
 const INVITE_TTL = 14 * DAY
@@ -34,17 +36,17 @@ export function me(ctx: Ctx, req: Request) {
   })
 }
 
-type ContactRow = UserRow & { relation: string | null; tags: string; notes: string | null }
+type ContactRow = UserRow & { relation: string | null; tags: string; notes: string | null; tier: string | null }
 
 export function contacts(ctx: Ctx, req: Request) {
   const c = caller(ctx, req)
   if (!c) return unauthorized()
   const rows = ctx.db.query<ContactRow, [string]>(
-    'SELECT u.*, c.relation, c.tags, c.notes FROM contacts c JOIN users u ON u.id = c.contact_id WHERE c.owner_id = ? ORDER BY u.name',
+    'SELECT u.*, c.relation, c.tags, c.notes, c.tier FROM contacts c JOIN users u ON u.id = c.contact_id WHERE c.owner_id = ? ORDER BY u.name',
   ).all(c.user.id)
   return json(rows.map((r) => ({
     user: publicUser(r),
-    relationship: { relation: r.relation, tags: JSON.parse(r.tags || '[]'), notes: r.notes },
+    relationship: { tier: tierOf(r.tier), relation: r.relation, tags: JSON.parse(r.tags || '[]'), notes: r.notes },
     online: ctx.hub.online(r.id),
   })))
 }
@@ -76,6 +78,10 @@ export async function putRelationship(ctx: Ctx, req: Request, userId: string) {
   if (!isContact(ctx.db, c.user.id, userId)) return err(404, 'not_a_contact')
   const b = await body(req)
   const sets: string[] = [], vals: (string | null)[] = []
+  if ('tier' in b) {
+    if (!isTier(b.tier)) return err(400, 'invalid_request', `tier: one of ${TIERS.join(', ')}`)
+    sets.push('tier = ?, tier_auto = 0'); vals.push(b.tier)
+  }
   if ('relation' in b) {
     if (b.relation !== null && (typeof b.relation !== 'string' || b.relation.length > 200)) return err(400, 'invalid_request', 'relation: a string up to 200 characters')
     sets.push('relation = ?'); vals.push(b.relation)
@@ -89,10 +95,11 @@ export async function putRelationship(ctx: Ctx, req: Request, userId: string) {
     sets.push('notes = ?'); vals.push(b.notes)
   }
   if (sets.length) ctx.db.query(`UPDATE contacts SET ${sets.join(', ')} WHERE owner_id = ? AND contact_id = ?`).run(...vals, c.user.id, userId)
-  const r = ctx.db.query<{ relation: string | null; tags: string; notes: string | null }, [string, string]>(
-    'SELECT relation, tags, notes FROM contacts WHERE owner_id = ? AND contact_id = ?',
+  if ('tier' in b) ctx.hub.notify(c.user.id, { t: 'relationship', userId, tier: b.tier })
+  const r = ctx.db.query<{ relation: string | null; tags: string; notes: string | null; tier: string | null }, [string, string]>(
+    'SELECT relation, tags, notes, tier FROM contacts WHERE owner_id = ? AND contact_id = ?',
   ).get(c.user.id, userId)!
-  return json({ relation: r.relation, tags: JSON.parse(r.tags), notes: r.notes })
+  return json({ tier: tierOf(r.tier), relation: r.relation, tags: JSON.parse(r.tags), notes: r.notes })
 }
 
 // A contact's (or your own) devices, with the public keys to encrypt to.
