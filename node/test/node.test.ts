@@ -10,7 +10,7 @@ import { startApi } from '../src/api'
 import { login } from '../src/login'
 import { dmId, startNode, type YapNode } from '../src/node'
 import { localToken, saveConfig } from '../src/paths'
-import { plist } from '../src/service'
+import { plist, systemdUnit, unitName } from '../src/service'
 import { fakeServer, type FakeServer } from './fake-server'
 
 delete process.env.YAP_SERVER
@@ -308,5 +308,21 @@ describe('service', () => {
     expect(xml).toContain('<string>daemon</string>')
     expect(xml).toContain('<key>KeepAlive</key><true/>')
     expect(xml).toContain('<key>RunAtLoad</key><true/>')
+  })
+
+  test('the systemd user unit runs `yap daemon`, restarts it, and quotes what systemd would expand', () => {
+    const home = '/home/x/50% off/.yapping'
+    const unit = systemdUnit({ args: ['/home/x/.yapping/bin/yap', 'daemon'], home, env: { YAP_SERVER: 'https://yap.example/$x' } })
+    expect(unit).toContain('ExecStart="/home/x/.yapping/bin/yap" "daemon"')
+    expect(unit).toContain('Environment="YAP_SERVER=https://yap.example/$$x"')
+    expect(unit).toContain('Description=yapping node (/home/x/50%% off/.yapping)')
+    expect(unit).toContain('Restart=always')
+    expect(unit).toContain('WantedBy=default.target')
+  })
+
+  test('~/.yapping is yapping.service; any other home gets its own unit', () => {
+    const { homedir } = require('node:os')
+    expect(unitName(`${homedir()}/.yapping`)).toBe('yapping.service')
+    expect(unitName('/tmp/other/.yapping')).toMatch(/^yapping-[0-9a-f]{12}\.service$/)
   })
 })
