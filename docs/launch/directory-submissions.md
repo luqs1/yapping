@@ -19,7 +19,8 @@ The facts come from the research in [install-paths.md](install-paths.md), with s
 | Terms | **Added on this branch**: `/terms` (was a 404 live) |
 | Support contact | `/terms` points to GitHub issues for now. **Decision below** |
 | OpenAI domain check | **Added on this branch**: `/.well-known/openai-apps-challenge` serves `$OPENAI_APPS_CHALLENGE`, and returns 404 if it's unset |
-| Reviewer test account | **Missing.** OpenAI rejects logins that need MFA, email or SMS codes, or magic links [S24]. **Decision below** |
+| Reviewer test account | **Added on this branch** (`server/src/review.ts`). Set `YAP_REVIEW_PASSWORD` (16+ characters) and `/signin` shows "App reviewer? Sign in with a password". It signs in one fixed account (`reviewer@review.yapping.invalid`), seeded with a demo contact, Sam, with a message and an agent-stream note waiting. It is off and returns 404 when the variable is unset, compares in constant time, and allows 5 tries per IP and 30 overall per 15 minutes. OpenAI requires a login with no MFA, email or SMS codes, or magic links [S24] |
+| Listed build | **Added on this branch**: `YAP_LISTED_BUILD=1` drops `yap_bridge` (WhatsApp) from `tools/list` |
 
 ## The listing copy (shared by both)
 
@@ -64,7 +65,7 @@ Visible to the model:
 
 App-only, called by the sidebar UI and never by the model:
 - `yap_sync` and `yap_file_data` (read-only).
-- `yap_approve`, `yap_send_own`, `yap_send_file_own` and `yap_bridge` (destructive).
+- `yap_approve`, `yap_send_own`, `yap_send_file_own` and `yap_bridge` (destructive). `yap_bridge` is absent when `YAP_LISTED_BUILD=1`.
 - `yap_dismiss`, `yap_set_sees`, `yap_react`, `yap_mark_read` and `yap_create_chat`.
 
 ## Use cases and test cases
@@ -133,15 +134,19 @@ ChatGPT needs exactly **5 positive and 3 negative** cases [S24]. Claude's "Use c
 3. Copy the domain token. Set `OPENAI_APPS_CHALLENGE=<token>` in the server env (the lead deploys), then click Verify.
 4. Fill in the subtitle, description, category, icon, the four URLs and release notes ("First release").
 5. Add the 5 + 3 test cases and the demo video URL.
-6. Add reviewer credentials (see the decision below).
+6. Reviewer credentials: username `reviewer`, password = the `YAP_REVIEW_PASSWORD` value. Instructions for reviewers: "On the yapping sign-in page, click 'App reviewer? Sign in with a password'. Sam (demo) has messaged you."
 7. Country allow-list: all, or start with the UK and US.
 8. Submit, then Publish once approved. Put the listing URL in `YAP_CHATGPT_LISTING_URL`, and `/add` switches to it.
 
-## Decisions for the founder
+## Decisions for the founder (updated after the follow-up)
 
-1. **Reviewer login (blocks OpenAI).** Recommend a server-side review login. It's off unless `YAP_REVIEW_PASSWORD` is set, signs in one fixed account, and has a rate limit. About 40 lines; I can build it. The alternative is a Clerk password user, but Clerk's new-device email check may still trigger. Not verified.
+1. **Reviewer login: built.** Before submitting, the founder:
+   - picks a long random password and sets `YAP_REVIEW_PASSWORD` on the server (the lead deploys);
+   - sets `YAP_LISTED_BUILD=1` while the review runs, or permanently (see 3);
+   - pastes the password into each portal.
+   After approval, unset `YAP_REVIEW_PASSWORD` unless a reviewer may come back; a Verified re-review needs it again.
 2. **Support email.** GitHub issues is public, which is wrong for account deletion requests. Recommend a support@ address on a domain you control, and using it in both directories.
-3. **`yap_bridge` in the listed server.** Recommend hiding it from the public listing behind an env flag, and keeping it in the custom connector. That keeps WhatsApp out of review. The tool is app-only already, but reviewers see the tool list.
+3. **`yap_bridge` in the listed server: flag built** (`YAP_LISTED_BUILD=1`). It's one server, so the flag hides the tool for everyone, custom-connector users included. That costs nothing today, because hosted (phone-only) nodes already run with no bridges and Mac users link WhatsApp from the Mac node. **The catch:** the sidebar's "Link WhatsApp" button calls `yap_bridge`, so with the flag on it errors in the chat apps. Recommend turning the flag on in production, and later hiding that button when the tool isn't listed (UI work, not done).
 4. **`yap_agent_send` as non-destructive.** Reviewers may argue that a send to someone else's agent is irreversible. Recommend keeping it `false` (ambient agent context is the product) and explaining in the submission that people never see it.
 5. **Domain.** Both directories show the domain. `yap.luqmaan.dev` is fine for Community/beta [I]; a product domain would help a Verified review.
 
