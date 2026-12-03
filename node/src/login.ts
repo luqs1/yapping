@@ -32,7 +32,13 @@ export type PendingLogin = {
 export function openInBrowser(url: string) {
   // Tests and headless runs say YAP_NO_BROWSER=1.
   if (process.env.YAP_NO_BROWSER) return
-  try { Bun.spawn(['open', url], { stdout: 'ignore', stderr: 'ignore' }) } catch {}
+  // Linux: xdg-open, when there's a desktop to open it on. Headless, the
+  // caller has already printed the link.
+  const cmd = process.platform === 'darwin' ? 'open'
+    : process.platform === 'linux' && (process.env.DISPLAY || process.env.WAYLAND_DISPLAY) ? 'xdg-open'
+    : null
+  if (!cmd) return
+  try { Bun.spawn([cmd, url], { stdout: 'ignore', stderr: 'ignore' }) } catch {}
 }
 
 // Ask the server for a sign-in link and start waiting for approval.

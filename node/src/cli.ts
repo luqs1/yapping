@@ -8,14 +8,14 @@
 //   yap contacts                  who you can message
 //   yap invite                    make an invite link for someone new
 //   yap logout                    unlink this Mac
-//   yap service install|uninstall run the node at login (launchd)
+//   yap service install|uninstall run the node at login (launchd, or systemd --user on Linux)
 //   yap daemon                    run the node in the foreground
 
 import { localClient } from './client'
 import { login, logout, openInBrowser } from './login'
 import { ensureHome, loadConfig, localToken, yapHome } from './paths'
 import { serverApi } from './server-api'
-import { installService, uninstallService } from './service'
+import { installService, lingerHint, uninstallService } from './service'
 
 const HELP = `yapping: messages beside your agent
 
@@ -33,6 +33,7 @@ const HELP = `yapping: messages beside your agent
 
 const home = ensureHome(yapHome())
 const say = (s = '') => console.log(s)
+const THIS = process.platform === 'darwin' ? 'this Mac' : 'this computer'
 
 async function daemon() {
   const { startNode } = await import('./node')
@@ -85,14 +86,14 @@ async function main() {
     }
     case 'login': {
       const cfg = await login({ home })
-      say(`You're in, ${cfg.user?.name}. This Mac is linked.`)
+      say(`You're in, ${cfg.user?.name}. ${THIS[0].toUpperCase() + THIS.slice(1)} is linked.`)
       const local = localClient({ home })
       if (!(await local.health()).ok) say('Start the node with `yap service install` so messages arrive while you work.')
       return
     }
     case 'logout':
       logout(home)
-      return say('This Mac is unlinked. Your messages stay in ' + home + '.')
+      return say(`${THIS[0].toUpperCase() + THIS.slice(1)} is unlinked. Your messages stay in ${home}.`)
     case 'status':
       return status()
     case 'open': {
@@ -117,7 +118,12 @@ async function main() {
       return say(`Send this link to someone you want to yap with:\n  ${url}`)
     }
     case 'service':
-      if (sub === 'install') return say(`Installed. yapping now starts when you log in (${installService(home)}).`)
+      if (sub === 'install') {
+        say(`Installed. yapping now starts when you log in (${installService(home)}).`)
+        const hint = lingerHint()
+        if (hint) say(hint)
+        return
+      }
       if (sub === 'uninstall') return say(`Removed ${uninstallService()}.`)
       return say('Usage: yap service install|uninstall')
     case undefined:
